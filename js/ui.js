@@ -46,12 +46,13 @@ function portraitHTML(p, ed) {
 export function cardHTML(p, extra = '', attrs = '') {
   const c = club(p.club); const gk = p.pos === 'GK'; const icon = p.club === 'ICN';
   const ed = p.ed ?? cardOf(p.id)?.ed ?? edByOvr(p); const E = EDITIONS[ed];
+  const homeClub = ed === 0 && !icon && p.club === S.favClub; // the player's own club squad: shown as a Club card, not Bronze (a high rating on a Bronze card confused)
   const L = gk ? ['DIV', 'HAN', 'KIC', 'REF', 'SPD', 'POS'] : ['PAC', 'SHO', 'PAS', 'DRI', 'DEF', 'PHY'];
   const v = [p.pac, p.sho, p.pas, p.dri, p.def, p.phy];
   const parts = p.name.split(' '); const nm = parts.length > 1 ? parts.slice(1).join(' ') : p.name;
   const nsz = nm.length > 15 ? 'font-size:.66em' : nm.length > 11 ? 'font-size:.82em' : '';
   return `<div class="card ${E.cls} ${icon ? 'icon' : ''} ${extra}" ${attrs}><div class="pt">${portraitHTML(p, ed)}</div><div class="ovr">${p.ovr}</div><div class="pos">${p.pos}</div><div class="clb">${c ? c.short : ''}</div>
-  <div class="nm" style="${nsz}">${esc(nm)}</div><div class="st">${L.map((l, i) => `<span><b>${v[i]}</b> ${l}</span>`).join('')}</div><div class="rb">${icon ? '👑 ICON · ' : E.em + ' '}${E.name.toUpperCase()}</div></div>`;
+  <div class="nm" style="${nsz}">${esc(nm)}</div><div class="st">${L.map((l, i) => `<span><b>${v[i]}</b> ${l}</span>`).join('')}</div><div class="rb">${icon ? '👑 ICON · ' : homeClub ? '🏠 CLUB' : E.em + ' '}${homeClub ? '' : E.name.toUpperCase()}</div></div>`;
 }
 const readyN = () => myPlayers().filter(p => canUpgrade(p.id)).length;
 
@@ -216,7 +217,7 @@ function openPack(pk) {
 }
 
 // ---------- my team ----------
-const SLOT_XY = [[50, 90], [12, 68], [36, 74], [64, 74], [88, 68], [22, 45], [50, 52], [78, 45], [14, 20], [50, 13], [86, 20]];
+const SLOT_XY = [[50, 90], [12, 68], [33, 76], [67, 76], [88, 68], [22, 44], [50, 64], [78, 44], [14, 20], [50, 13], [86, 20]]; // CDM sits deeper so no card covers the centre circle
 function myTeam(sel = null) {
   const xi = dreamXI(); const fav = club(S.favClub);
   const pool = myPlayers();
@@ -231,9 +232,9 @@ function myTeam(sel = null) {
       <div class="opt"><button class="btn gold" ${on('upg', () => upgradeScreen())}>⬆️ Upgrade players${n ? ` · ${n} ready` : ''}</button></div>
       <div class="opt">Base club: <button class="tab on" ${on('favc', chooseFav)}>${esc(fav.name)} ▾</button></div>
       <div class="opt"><button class="btn grey" ${on('auto', () => { S.dreamXI = bestXI(pool).map(p => p.id); save(); myTeam(); })}>⚡ Best team for me</button></div>
-      <p class="muted">You have ${pool.length} players. Your Dream Team plays in ${esc(fav.name)} kits.<br>Cards go 🥉 Bronze → 🥈 Silver → 🥇 Gold → ✨ Rare Gold → 💎 Ultimate. Each step makes the player better.</p>`;
+      <p class="muted">You have ${pool.length} players. Your Dream Team plays in ${esc(fav.name)} kits.<br>Cards go 🥉 Bronze → 🥈 Silver → 🥇 Gold → ✨ Rare Gold → 💎 Ultimate. Each step makes the player better. Your club's own players start as 🏠 Club cards (same level as Bronze).</p>`;
   }
-  show(`${topBar(`Dream Team · ⭐ ${teamRating(xi)}`)}<div class="pitchbox"><div class="mini-pitch">${xi.map((p, i) => `<div class="slot" style="left:${SLOT_XY[i][0]}%;top:${SLOT_XY[i][1]}%">${cardHTML(p, sel === i ? 'pick' : '', on('s' + i, () => myTeam(i)))}</div>`).join('')}</div><div class="side-list">${side}</div></div>`);
+  show(`${topBar(`Dream Team · ⭐ ${teamRating(xi)}`)}<div class="pitchbox"><div class="mini-pitch">${xi.map((p, i) => `<div class="slot" style="left:${SLOT_XY[i][0]}%;top:${SLOT_XY[i][1]}%">${cardHTML({ ...p, pos: SLOT_POS[i] }, sel === i ? 'pick' : '', on('s' + i, () => myTeam(i)))}</div>`).join('')}</div><div class="side-list">${side}</div></div>`);
 }
 
 // ---------- upgrade: spend ⚡ training points on a card, fill its bar, then UPGRADE to the next edition ----------
@@ -262,7 +263,7 @@ function doUpgrade(id) {
   const o = document.createElement('div'); o.className = 'opening';
   o.innerHTML = `<div class="walkout" style="font-size:44px">${EDITIONS[after.ed].em} ${EDITIONS[after.ed].name.toUpperCase()}!</div>
     <div class="stage" style="align-items:center">${cardHTML(before, 'big')}<div style="font-size:60px">➜</div>${cardHTML(after, 'big upgraded')}</div>
-    <p style="font-size:26px;font-weight:900">${esc(after.name)}: ${before.ovr} → <span style="color:#ffd23d">${after.ovr}</span> · stats up to +${EDITIONS[after.ed].boost - EDITIONS[before.ed].boost}</p>
+    <p style="font-size:26px;font-weight:900">${esc(after.name)}: ${after.ovr > before.ovr ? `${before.ovr} → <span style="color:#ffd23d">${after.ovr}</span> · stats up to +${EDITIONS[after.ed].boost - EDITIONS[before.ed].boost}` : `already the top rating <span style="color:#ffd23d">99</span> · the other stats still go up`}</p>
     <div class="row"><button class="btn green" id="ok">GREAT! ▶</button></div>`;
   $ui.firstElementChild.appendChild(o);
   o.querySelector('#ok').addEventListener('click', () => { SFX.click(); o.remove(); upgradeScreen(id); });
