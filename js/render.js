@@ -48,7 +48,7 @@ export function shade(hex, amt) {
   if (amt < 0) { r *= 1 + amt; g *= 1 + amt; b *= 1 + amt; } else { r += (255 - r) * amt; g += (255 - g) * amt; b += (255 - b) * amt; }
   v = `rgb(${r | 0},${g | 0},${b | 0})`; if (_sc.size > 3000) _sc.clear(); _sc.set(key, v); return v;
 }
-const SKIN = ['#f3d2b8', '#e0b08a', '#c68d62', '#8d5a3b', '#5b3a26'];
+export const SKIN = ['#f3d2b8', '#e0b08a', '#c68d62', '#8d5a3b', '#5b3a26'];
 function mulberry(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
 function mk(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
 
@@ -153,7 +153,7 @@ function drawStand(ctx, cam, st, t, excite, sets) {
 }
 
 // ---------- LED advertising boards ----------
-const ADS = [
+export const ADS = [
   ['ROSS FC', '#0a2a9a', '#2f7bff', '#ffd23d'], ['SUNRISE', '#ff6a00', '#ffc83d', '#ffffff'], ['UNICORN', '#a21cff', '#ff6ad5', '#ffffff'], ['FC 27', '#0b6b3a', '#2ee07a', '#ffffff'],
   ['SUPER STRIKE', '#b0102a', '#ff4d5e', '#ffffff'], ['GOAL RUSH', '#0a5d8a', '#3dd6ff', '#fff6a0'], ['KICK IT!', '#f2c200', '#ffec7a', '#10204f'], ['PLAY ON', '#2a2f4a', '#5a6aa8', '#7fe8ff']];
 const AD_W = 12, AD_PX = 40, AD_H = 44, AD_PIECE = 6, AD_LEN = AD_W * ADS.length;
@@ -410,7 +410,7 @@ function shadowSprite() {
   if (shadowSpr) return shadowSpr; const c = mk(96, 48), g = c.getContext('2d'); g.translate(48, 24); g.scale(1, 0.5);
   const gr = g.createRadialGradient(0, 0, 0, 0, 0, 46); gr.addColorStop(0, 'rgba(0,0,0,0.55)'); gr.addColorStop(0.55, 'rgba(0,0,0,0.3)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.beginPath(); g.arc(0, 0, 46, 0, TAU); g.fill(); return shadowSpr = c;
 }
-const BOOTS = ['#141414', '#f5f5f5', '#ffd23d', '#ff4d6d', '#3dd6ff', '#7dff6a'];
+export const BOOTS = ['#141414', '#f5f5f5', '#ffd23d', '#ff4d6d', '#3dd6ff', '#7dff6a'];
 const LIGHT = [-0.55, -0.83]; // screen direction towards the stadium light (upper left)
 const LX = 0.42, LY = 0.5;    // shadow shift per metre of height (world x, y)
 // tapered capsule path from a (radius ra) to b (radius rb)
@@ -438,7 +438,7 @@ function smoothPath(ctx, pts, first) {
 // ---- per-player look (pl.look from looks.js; falls back to pl.skin / pl.hair) ----
 const BUILD = { slim: 0.9, normal: 1, strong: 1.12 };
 const HS_FALLBACK = ['short', 'crop', 'quiff', 'slick', 'buzz', 'short'];
-function lookOf(pl) {
+export function lookOf(pl) {
   const lk = pl.look || (pl.d && pl.d.look), tag = lk || pl.hair;
   if (pl._L && pl._Ls === tag && pl._Lk === pl.skin) return pl._L;
   const si = clampv((lk ? lk.skin : pl.skin) ?? 1, 0, 4) | 0, n = Math.abs(pl.n | 0), skin = SKIN[si], hair = (lk && lk.hair) || pl.hair || '#2a1a10';
