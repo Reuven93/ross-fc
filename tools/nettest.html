@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Ross FC net test</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="../style.css">
+<style>body{background:#0b0f2a;color:#fff;font:14px monospace} #ui{position:fixed;inset:0} #ui.hidden{display:none} #log{white-space:pre-wrap;padding:8px}</style>
+</head>
+<body>
+<!-- Local-link test page. Driven by a CDP script (scratch/net/nettest.mjs) but also usable by hand:
+     open it on two devices, click "host"/"guest" and paste the codes. window.NT is the test API. -->
+<div id="ui" class="hidden"></div>
+<div id="log"></div>
+<p><button id="bh">host: make code</button> <button id="bg">guest: use code</button> <button id="bm">open wifiMenu</button></p>
+<textarea id="t" rows="4" cols="80"></textarea>
+<script type="module">
+import { createHost, createGuest, codec } from '../js/net.js';
+import { drawQR, decodeImageData } from '../js/vendor/qr.js';
+import { wifiMenu } from '../js/netui.js';
+const log = (s) => { document.getElementById('log').textContent += s + '\n'; };
+const NT = window.NT = { createHost, createGuest, codec, drawQR, decodeImageData, wifiMenu, link: null, got: [], closed: null };
+NT.attach = (l) => { NT.link = l; NT.got = []; l.onMessage((o) => NT.got.push(o)); l.onClose((w) => { NT.closed = w; }); };
+// QR round trip: draw `text`, downscale like the camera loop does, decode.
+NT.qrRoundTrip = async (text, scale = 1) => {
+  const c = document.createElement('canvas'); const n = drawQR(c, text, 440);
+  const w = Math.round(c.width * scale), h = Math.round(c.height * scale);
+  const d = document.createElement('canvas'); d.width = w; d.height = h;
+  const g = d.getContext('2d', { willReadFrequently: true }); g.imageSmoothingEnabled = true; g.drawImage(c, 0, 0, w, h);
+  const back = await decodeImageData(g.getImageData(0, 0, w, h));
+  return { modules: n, px: c.width, scaled: w, ok: back === text, got: back && back.length };
+};
+let l;
+document.getElementById('bh').onclick = async () => { l = createHost(); NT.attach(l); const c = await l.makeOffer(); document.getElementById('t').value = c; log('offer ' + c.length + ' chars'); };
+document.getElementById('bg').onclick = async () => {
+  const v = document.getElementById('t').value;
+  if (l && l.isHost) { await l.acceptAnswer(v); log('answer accepted'); }
+  else { l = createGuest(); NT.attach(l); const c = await l.acceptOffer(v); document.getElementById('t').value = c; log('answer ' + c.length + ' chars'); }
+  l.ready.then(() => log('READY'));
+};
+document.getElementById('bm').onclick = () => wifiMenu({ onConnected: (k) => { NT.attach(k); log('menu connected'); }, back: () => log('menu back') });
+NT.ready = true;
+</script>
+</body>
+</html>

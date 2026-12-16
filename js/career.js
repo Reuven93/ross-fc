@@ -66,15 +66,15 @@ export function recordResult(fix, hs, as, pensWinner) {
       winners.push(w);
     }
     const out = !winners.includes(C.me);
-    if (C.koStage === 'Final') { if (!out) { C.trophies.push(`Champions League ${C.season}`); } C.ko = null; finishSeason(C); }
-    else if (out) { C.ko = null; finishSeason(C); }
+    if (C.koStage === 'Final') { if (!out) { C.trophies.push(`Champions League ${C.season}`); } C.uclOut = out ? 'lost the final' : 'won'; C.ko = null; finishSeason(C); }
+    else if (out) { C.uclOut = `out in the ${C.koStage.toLowerCase()}`; C.ko = null; finishSeason(C); }
     else { C.ko = []; for (let i = 0; i < winners.length; i += 2) C.ko.push([winners[i], winners[i + 1]]); C.koStage = C.ko.length === 1 ? 'Final' : 'Semi-final'; }
   }
   save();
 }
 function startKnockouts(C) {
   const top = sortTbl(C.uclTbl).slice(0, 8).map(r => r.id);
-  if (!top.includes(C.me)) { C.ko = null; finishSeason(C); return; }
+  if (!top.includes(C.me)) { C.uclOut = 'out in the league phase'; C.ko = null; finishSeason(C); return; }
   C.ko = [[top[0], top[7]], [top[3], top[4]], [top[1], top[6]], [top[2], top[5]]]; C.koStage = 'Quarter-final';
 }
 function finishSeason(C) {

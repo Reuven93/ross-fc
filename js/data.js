@@ -3,9 +3,38 @@ import { PL_CLUBS } from './data-pl.js';
 import { UCL_CLUBS, ICONS } from './data-ucl.js';
 
 const KEYS = ['name', 'pos', 'num', 'ovr', 'pac', 'sho', 'pas', 'dri', 'def', 'phy', 'skin', 'hair'];
-export const toPlayer = (a, club) => { const o = {}; KEYS.forEach((k, i) => o[k] = a[i]); o.club = club; o.id = `${club}:${o.name}`; return o; };
+export const toPlayer = (a, club) => { const o = {}; KEYS.forEach((k, i) => o[k] = a[i]); o.club = club; o.id = `${club}:${o.name}`; o.skin = Math.max(0, Math.min(4, o.skin | 0)); return o; };
 
-export const CLUBS = [...PL_CLUBS, ...UCL_CLUBS].map(c => ({ ...c, players: c.players.map(a => toPlayer(a, c.id)) }));
+// ---- normalise the raw club files: one club per player, unique ids, unique shirt numbers, 2 keepers ----
+// Players listed in two clubs (summer 2025 moves/loans). Where it is not listed here, the first club in file order (PL before UCL) wins.
+const KEEP_CLUB = {
+  'Eberechi Eze': 'ARS', 'Illia Zabarnyi': 'PSG', 'Bryan Mbeumo': 'MUN', 'Yoane Wissa': 'NEW', 'Pervis Estupiñán': 'MIL',
+  'João Pedro': 'CHE', 'James Trafford': 'MCI', 'Florentino Luís': 'BUR', 'Jamie Gittens': 'CHE', 'Nicolas Jackson': 'BAY',
+  'Walter Benítez': 'PSV', 'Noah Okafor': 'LEE', 'Manuel Akanji': 'INT', 'Nico González': 'ATM', 'Matheus Cunha': 'MUN',
+  'Anthony Elanga': 'NEW', 'Reinildo Mandava': 'SUN', 'Granit Xhaka': 'SUN',
+};
+// back-up keepers for clubs that lose their second keeper in the clean-up
+const EXTRA_GK = {
+  BUR: ['Bartosz Białkowski', 'GK', 30, 70, 66, 66, 64, 70, 40, 68, 0, '#3b2a1a'],
+  CRY: ['Remi Matthews', 'GK', 31, 70, 66, 66, 64, 70, 40, 68, 0, '#3b2a1a'],
+};
+function normalise(raw) {
+  const home = new Map();
+  for (const c of raw) for (const a of c.players) { const k = KEEP_CLUB[a[0]]; if (!home.has(a[0])) home.set(a[0], k || c.id); }
+  for (const [n, k] of Object.entries(KEEP_CLUB)) if (!raw.some(c => c.id === k && c.players.some(a => a[0] === n))) home.set(n, null); // safety: keep-club lacks him, fall back to first seen
+  const firstSeen = new Map(); for (const c of raw) for (const a of c.players) if (!firstSeen.has(a[0])) firstSeen.set(a[0], c.id);
+  return raw.map(c => {
+    const rows = c.players.filter(a => (home.get(a[0]) || firstSeen.get(a[0])) === c.id).map(a => a.slice());
+    if (rows.filter(a => a[1] === 'GK').length < 2 && EXTRA_GK[c.id]) rows.push(EXTRA_GK[c.id].slice());
+    // unique names inside a club (ids are club:name)
+    const names = new Set(); const uniq = rows.filter(a => !names.has(a[0]) && names.add(a[0]));
+    // unique shirt numbers: the higher-rated player keeps his number, the other gets the next free one from 30 up
+    const used = new Set(); const sorted = [...uniq].sort((x, y) => y[3] - x[3]);
+    for (const a of sorted) { if (used.has(a[2]) || !(a[2] >= 1 && a[2] <= 99)) { let n = 30; while (used.has(n)) n++; a[2] = n; } used.add(a[2]); }
+    return { ...c, players: uniq };
+  });
+}
+export const CLUBS = normalise([...PL_CLUBS, ...UCL_CLUBS]).map(c => ({ ...c, players: c.players.map(a => toPlayer(a, c.id)) }));
 export const ICON_CLUB = { id: 'ICN', name: 'Icons', short: 'ICN', league: 'ICON', kit: { home: { shirt: '#f5f0e0', sleeve: '#f5f0e0', shorts: '#1a1a1a', socks: '#f5f0e0', pattern: 'plain', alt: '#c9a227', num: '#1a1a1a' }, away: { shirt: '#1a1a1a', sleeve: '#1a1a1a', shorts: '#1a1a1a', socks: '#1a1a1a', pattern: 'plain', alt: '#c9a227', num: '#c9a227' } }, gk: '#c9a227', badge: { bg: '#1a1a1a', fg: '#c9a227', ring: '#c9a227' } };
 export const ICON_PLAYERS = ICONS.map(a => toPlayer(a, 'ICN'));
 export const ALL_PLAYERS = [...CLUBS.flatMap(c => c.players), ...ICON_PLAYERS];

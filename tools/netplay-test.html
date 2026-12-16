@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>netplay loopback test</title>
+<style>html,body{margin:0;background:#000}canvas{display:block}</style></head>
+<body><canvas id="c"></canvas>
+<script type="module">
+// Host match (off-screen, never drawn) + guest ghost (drawn on this canvas), joined by a fake Link pair
+// with 30-60 ms delay and 2% loss on fast messages. Driven from CDP through window.T.
+import { Match } from '../js/match.js';
+import { Pad } from '../js/input.js';
+import { club, bestXI, makeTeam, pickKits } from '../js/data.js';
+import { Net, RemotePad, loopbackPair, packTeam, unpackTeam, makeGhost } from '../js/netplay.js';
+
+const q = new URLSearchParams(location.search), halfLen = +(q.get('half') || 150);
+const cv = document.getElementById('c'), ctx = cv.getContext('2d'); const W = cv.width = 1194, H = cv.height = 834;
+const a = club('MCI'), b = club('LIV'); const [k1, k2] = pickKits(a, b);
+const home = makeTeam(a, bestXI(a.players), k1), away = makeTeam(b, bestXI(b.players), k2);
+const [lh, lg] = loopbackPair({ minMs: 30, maxMs: 60, loss: 0.02 });
+const T = window.T = { log: [], res: {}, sounds: [], flashes: [], buttons: [], W, H };
+const hostPad = new Pad({ x0: 0, x1: 1 }), remote = new RemotePad(), guestPad = new Pad({ x0: 0, x1: 1 });
+const origBtn = remote.button.bind(remote); remote.button = (k, d, h) => { T.buttons.push([k, d, h]); origBtn(k, d, h); };
+let hostMatch = null, ghost = null;
+const startMsg = { t: 'start', v: 1, home: packTeam(home), away: packTeam(away), halfLen, difficulty: 1, mode: q.get('mode') || 'match', knockout: q.get('ko') === '1' };
+T.startBytes = JSON.stringify(startMsg).length;
+const hostNet = T.hostNet = new Net(lh, {
+  onReady() {
+    hostMatch = T.hostMatch = new Match({ home, away, mode: startMsg.mode, knockout: startMsg.knockout, halfLen, difficulty: 1, voice: true, humans: [{ side: 0, pad: hostPad }, { side: 1, pad: remote }],
+      onEnd: (res) => { hostNet.sendEnd(res); T.res.host = { score: res.score, scorers: res.scorers, pens: res.pens }; } });
+    hostNet.attachHost(hostMatch, remote);
+  },
+  onPause(v) { if (hostMatch) hostMatch.paused = v; T.log.push('host onPause ' + v); },
+  onLost(t) { T.log.push('host lost: ' + t); }, onQuit() { T.log.push('host: guest quit'); },
+});
+const guestNet = T.guestNet = new Net(lg, {
+  onStart(m) { ghost = T.ghost = makeGhost({ home: unpackTeam(m.home), away: unpackTeam(m.away), mode: m.mode, knockout: m.knockout, halfLen: m.halfLen, difficulty: m.difficulty, onSkip: () => guestNet.sendSkip() }, guestPad); guestNet.attachGuest(ghost, guestPad); },
+  onPause(v) { if (ghost) ghost.paused = v; T.log.push('guest onPause ' + v); },
+  onEnd(res) { T.res.guest = { score: res.score, scorers: res.scorers, pens: res.pens, hasTeams: !!(res.home && res.away) }; },
+  onLost(t) { T.log.push('guest lost: ' + t); }, onQuit() { T.log.push('guest: host quit'); },
+});
+hostNet.hostStart(startMsg);
+// remember what the guest was told to play / flash
+const SFXm = await import('../js/audio.js'); // real module; guest plays sounds through it (silent: no unlockAudio)
+let last = performance.now();
+function frame(now) {
+  requestAnimationFrame(frame);
+  let dt = Math.min(0.05, (now - last) / 1000); last = now;
+  if (hostMatch && !hostMatch.paused) while (dt > 0) { const s = Math.min(dt, 1 / 60); hostMatch.update(s); dt -= s; if (!hostMatch) break; }
+  // guest
+  let gdt = Math.min(0.05, (now - (frame.g || now)) / 1000); frame.g = now;
+  if (ghost) { ghost.update(gdt); ghost.draw(ctx, W, H); if (['play', 'setpiece', 'kickoff', 'pens'].includes(ghost.state) && !ghost.paused) ghost.humans.forEach(h => h.pad.draw(ctx, ghost.attacking(h.side), W, H)); }
+  hostNet.tick(now); guestNet.tick(now);
+}
+requestAnimationFrame(frame);
+T.hostPad = hostPad; T.stick = (x, y) => { guestPad.stick = (x || y) ? { id: 't', ox: 160, oy: H - 150, x, y } : { id: null, ox: 0, oy: 0, x: 0, y: 0 }; };
+T.down = (k) => { guestPad.pressed[k] = true; guestPad.held[k] = 't'; guestPad.holdT[k] = 0; };
+T.up = (k) => { if (guestPad.held[k]) { guestPad.released[k] = guestPad.holdT[k]; delete guestPad.held[k]; } };
+T.ctrl1 = () => { const p = hostMatch.ctrl[1]; return p ? { n: p.n, x: p.x, y: p.y, short: p.short } : null; };
+T.ghostP = (n) => { const p = ghost.players[n]; return { x: p.x, y: p.y, human: p.human }; };
+T.state = () => ({ host: hostMatch && hostMatch.state, ghost: ghost && ghost.state, hscore: hostMatch && hostMatch.score, gscore: ghost && ghost.score, hclock: hostMatch && +hostMatch.clock.toFixed(1), gclock: ghost && +ghost.clock.toFixed(1) });
+</script></body></html>
