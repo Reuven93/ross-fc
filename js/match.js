@@ -230,7 +230,11 @@ export class Match {
       const run = own && own.side === p.side && this.runs && this.runs[p.side];
       if (run && run.p === p && !help.has(p)) { this.goTo(p, run.x, run.y, 0.95); continue; } // run in behind / overlap
       if (chasers.has(p)) {
-        const tgt = own ? { x: own.x + own.vx * 0.35, y: own.y + own.vy * 0.35 } : this.ballFuture(clamp(hyp(p.x - b.x, p.y - b.y) / 9, 0, 1.2));
+        let tgt = own ? { x: own.x + own.vx * 0.35, y: own.y + own.vy * 0.35 } : this.ballFuture(clamp(hyp(p.x - b.x, p.y - b.y) / 9, 0, 1.2));
+        if (own && own.side !== p.side) { // contain: come in goal-side of the carrier, then close him down
+          const og = this.ownGoalX(p.side), dx = og - own.x, dy = GY - own.y, l = hyp(dx, dy) || 1, dd = hyp(own.x - p.x, own.y - p.y), gs = dd > 4 ? 1.2 : 0;
+          tgt = { x: tgt.x + dx / l * gs, y: tgt.y + dy / l * gs };
+        }
         this.goTo(p, tgt.x, tgt.y, 1);
         if (own && own.side !== p.side && hyp(own.x - p.x, own.y - p.y) < 1.5 && p.think <= 0) {
           p.think = [0.55, 0.38, 0.26][this.diff];
@@ -358,6 +362,7 @@ export class Match {
         if (rnd() < want) return this.passTo(p, pass.p, pass.through ? 'through' : pass.open < 1.6 && pass.dist > 16 && pass.dist < 34 && rnd() < 0.5 ? 'lob' : 'ground');
       }
       if (this.diff >= 1 && press < 2.4 && rnd() < 0.12 * this.diff) this.skill(p, null);
+      else if (press > 3 && press < 7 && (p.d.pac || 70) > 75 && this.lineOpen(p.x, p.y, p.x + f * 12, p.y, side) > 4 && rnd() < 0.35) p.boost = 0.7; // knock it into space and sprint
     }
     // dribble toward goal avoiding defenders; wingers hug the touchline until they are close to goal
     const winger = (p.i === 8 || p.i === 10 || p.i === 1 || p.i === 4) && dg > 30;
