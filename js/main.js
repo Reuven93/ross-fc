@@ -121,6 +121,7 @@ function frame(now) {
 requestAnimationFrame(frame);
 
 initUI({ start, home, startNet });
+window.__rossOK = true; try { sessionStorage.removeItem('rfcHeal'); } catch (e) { /* private mode */ }
 // offline support
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 // read-only peek for tests (CDP): window.__rossfc.match / .net
