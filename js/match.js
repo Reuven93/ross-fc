@@ -883,19 +883,41 @@ export class Match {
   }
 
   // ---------- camera + drawing ----------
+  // a shot on its way to a goal (also seen on a Wi-Fi guest and in the replay: worked out from how the ball moves) -> that goal's x, else null; held 1.2 s so a save stays in view
+  shotWatch(dt) {
+    const b = this.ball, lb = this._cb, vx = lb && dt > 0 ? (b.x - lb[0]) / dt : 0, vy = lb && dt > 0 ? (b.y - lb[1]) / dt : 0; this._cb = [b.x, b.y];
+    let gx = b.shot ? this.goalX(b.shot.side) : null;
+    if (gx === null && (this.cfg.ghost || this.state === 'replay') && !b.owner && Math.abs(vx) > 8 && Math.abs(vx) < 60) { const g = vx > 0 ? PW : 0, d = Math.abs(g - b.x), t = d / Math.abs(vx); if (d < 40 && t < 2.2 && Math.abs(b.y + vy * t - GY) < 12) gx = g; }
+    if (this.state === 'pens' || this.state === 'kickoff' || this.state === 'setpiece' || this.state === 'break') gx = null;
+    if (gx !== null) this._shotCam = { gx, until: this.t + 1.2 };
+    const s = this._shotCam; if (!s) return null;
+    if (this.t > s.until || this.state === 'kickoff' || this.state === 'setpiece' || (this.state === 'replay' && gx === null && this.stateT < 0.2)) { this._shotCam = null; return null; }
+    return s.gx;
+  }
   updateCamera(dt, replay) {
     const c = this.cam, b = this.ball; let fx = b.x, fy = b.y, dist = 23, hgt = 9.5, fz = 1.12;
     if (this.state === 'pens') { const tp = [83.5, GY, 3.4], tt = [PW, GY, 1.3]; c.pos = tp; c.tgt = tt; c.f = c.H * 1.35; return; }
-    if (this.state === 'goal' && this.scorer) { fx = this.scorer.x; fy = this.scorer.y + 3.5; dist = 11; hgt = 4.2; fz = 1.25; if (this.overlay) { fy = (this.scorer.y + 1 - 3.4) / 0.9; dist = 9; hgt = 3.2; } }
-    if (replay) { dist = 16; hgt = 6.5; fz = 1.15; }
+    const shotGx = this.shotWatch(dt), framing = shotGx !== null && (this.state !== 'goal' || this.stateT < 0.9);
+    const sp = this.state === 'setpiece' && this.sp;
+    if (this.state === 'goal' && this.scorer && !framing) { fx = this.scorer.x; fy = this.scorer.y + 3.5; dist = 11; hgt = 4.2; fz = 1.25; if (this.overlay) { fy = (this.scorer.y + 1 - 3.4) / 0.9; dist = 9; hgt = 3.2; } }
+    if (replay && !framing) { dist = 16; hgt = 6.5; fz = 1.15; }
     // broadcast cam: look a little ahead of a moving ball
-    else if (this.state !== 'goal') { fx += clamp(b.vx || 0, -14, 14) * 0.35; fy += clamp(b.vy || 0, -10, 10) * 0.12; }
+    else if (this.state !== 'goal' && !framing && !(sp && sp.phase !== 'out')) { fx += clamp(b.vx || 0, -14, 14) * 0.35; fy += clamp(b.vy || 0, -10, 10) * 0.12; }
     if (this.overlay && this.state !== 'goal') fz *= 1.28; // 3D view: closer, players read better (FC Mobile style)
-    const edge = this.state === 'goal' ? 5 : 16; // goal close-up: follow the scorer to the corner flag
-    const tx = clamp(fx, edge, PW - edge), ty = clamp(fy * 0.9 + 3.4, 9, 58);
-    const k = Math.min(1, dt * (replay ? 6 : 3.2));
+    if (this.state !== 'goal' && this.state !== 'replay' && (this.cfg.camera || S.camera) === 'close') fz *= 1.22; // Settings: closer camera (faces and numbers show)
+    if (sp && sp.phase !== 'out') { fx = sp.x * 0.75 + PW / 2 * 0.25; fy = sp.y * 0.7 + GY * 0.3; } // restart: the camera moves to the spot
+    let edge = this.state === 'goal' ? 5 : 16, tx, ty; // goal close-up: follow the scorer to the corner flag
+    if (framing) {
+      // shot camera (FIFA style): ball, keeper and the whole goal in one picture; a margin on the goal side keeps it clear of the HUD and buttons
+      const gN = shotGx + (shotGx > 50 ? 2.5 : -2.5), lo = Math.min(b.x, gN) - (shotGx < 50 ? 9 : 4), hi = Math.max(b.x, gN) + (shotGx > 50 ? 9 : 4);
+      fx = (lo + hi) / 2; dist = 23; hgt = 9.5; edge = -6;
+      const D = hyp(dist, hgt), fNeed = (c.W / 2) * D / ((hi - lo) / 2);
+      fz = clamp(Math.min(fz, fNeed / c.H), 0.55, 2);
+      tx = clamp(fx, edge, PW - edge); ty = clamp((b.y + GY) / 2 + 2.5, 9, 58);
+    } else { tx = clamp(fx, edge, PW - edge); ty = clamp(fy * 0.9 + 3.4, 9, 58); }
+    const k = Math.min(1, dt * (framing ? 8 : replay ? 6 : 3.2));
     c.tgt[0] += (tx - c.tgt[0]) * k; c.tgt[1] += (ty - c.tgt[1]) * k; c.tgt[2] = 0;
-    const want = [c.tgt[0], c.tgt[1] - dist, hgt]; if (replay) { want[0] = c.tgt[0] + (b.x > PW / 2 ? -9 : 9); }
+    const want = [c.tgt[0], c.tgt[1] - dist, hgt]; if (replay && !framing) { want[0] = c.tgt[0] + (b.x > PW / 2 ? -9 : 9); }
     for (let i = 0; i < 3; i++) c.pos[i] += (want[i] - c.pos[i]) * k;
     c.f += (c.H * fz - c.f) * k; if (!(c.f > 100)) c.f = c.H * fz;
   }
