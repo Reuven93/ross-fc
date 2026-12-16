@@ -27,7 +27,7 @@ const hyp = Math.hypot;
 const r1 = (v) => Math.round(v * 10) / 10, r2 = (v) => Math.round(v * 100) / 100;
 const STATES = ['kickoff', 'play', 'setpiece', 'goal', 'replay', 'break', 'pens', 'drill', 'end'];
 const PHASES = ['setup', 'aim', 'flight', 'result'];
-const ANIMS = [...new Set(['run', 'kick', 'tackle', 'skill', 'stepover', 'throw', 'header', 'dive', 'gkhold', 'fall', 'cheer', 'sad', 'slide', 'gkready', ...CELEBS])];
+const ANIMS = [...new Set(['run', 'kick', 'tackle', 'skill', 'stepover', 'throw', 'header', 'dive', 'gkhold', 'fall', 'cheer', 'sad', 'slide', 'gkready', ...CELEBS, 'trap', 'gkthrow'])]; // new names only at the end: older guests read unknown numbers as 'run'
 const CELEB_STAND = new Set(CELEBS.filter(c => c !== 'knee')); // these face the camera: do not turn them with the pitch
 const SOUNDS = new Set(['kick', 'whistle', 'roar', 'post', 'click', 'fanfare', 'say', 'crowd']);
 const KEYS = ['a', 'b', 'c', 'd', 's'];

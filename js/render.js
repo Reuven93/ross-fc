@@ -360,6 +360,8 @@ function poseFor(pl, t) {
       P.armL = [ar, 0.14, 0.05, 0.14]; P.armR = [ar, 0.14, 0.05, 0.14]; P.legL = [0.05, 0.14, -fx, 0.14]; P.legR = [-0.2, 0.2, -fx - 0.5, 0.2];
       P.lean = key(at, [[0, 0.2], [0.12, 0.3], [0.4, 0], [1.25, 0]]); P.head = -0.25; break; }
     case 'gkhold': { P.armL = [0.95, 0.0, 1.15, -0.45]; P.armR = [0.95, 0.0, 1.15, -0.45]; P.lean = 0.1; P.legL = [0.1, 0.12, -0.15, 0.12]; P.legR = [-0.05, 0.12, -0.12, 0.12]; P.head = 0.15; break; }
+    case 'trap': { const s = Math.sin(clampv(at / 0.3, 0, 1) * Math.PI); P.legR = [0.5 * s, 0.25, -0.5 * s, 0.25]; P.legL = [-0.05, 0.1, -0.2, 0.1]; P.armL = [0.3, 0.6 * s + 0.2, 0.3, 0.3]; P.armR = [0.3, 0.6 * s + 0.2, 0.3, 0.3]; P.lean = 0.15; P.head = 0.3; break; }
+    case 'gkthrow': { const k = clampv(at / 0.5, 0, 1), up = k < 0.4 ? k / 0.4 : 1 - (k - 0.4) / 0.6; P.armR = [Math.PI * (0.3 + 0.6 * up), 0.3, 0.2, 0.3]; P.armL = [0.8 * up, 0.4, 0.3, 0.4]; P.lean = -0.15 * up + 0.2 * (1 - up); P.legL = [0.3, 0.1, -0.2, 0.1]; P.legR = [-0.2, 0.1, -0.15, 0.1]; break; }
     case 'gkready': { const b = Math.sin(t * 5 + pl.n) * 0.05; P.armL = [0.65 + b, 0.75, 0.75, 0.55]; P.armR = [0.65 - b, 0.75, 0.75, 0.55]; P.legL = [0.55, 0.3, -1.05, 0.3]; P.legR = [0.45, 0.3, -1.0, 0.3]; P.lean = 0.3; P.head = -0.3; break; }
     case 'cheer': { const b = Math.abs(Math.sin(t * 8 + pl.n)); P.g = 0; P.hipY = b * 0.28; P.armL = [Math.PI * 0.88, 0.4, 0.15, 0.4]; P.armR = [Math.PI * 0.88, 0.4, 0.15, 0.4]; P.legL = [0.1, 0.1, -0.25 * (1 - b), 0.1]; P.legR = [-0.1, 0.1, -0.25 * (1 - b), 0.1]; P.lean = -0.08; break; }
     case 'sad': { P.armL = [2.5, 0.35, 2.4, -0.3]; P.armR = [2.5, 0.35, 2.4, -0.3]; P.lean = 0.28; P.head = 0.4; P.legL = [0.02, 0.1, -0.1, 0.1]; P.legR = [-0.02, 0.1, -0.1, 0.1]; break; }
