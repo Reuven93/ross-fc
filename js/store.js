@@ -3,7 +3,7 @@
 import { PLAYER_BY_ID } from './data.js';
 export const KEY = 'rossfc27';
 const DEFAULT = {
-  v: 2, coins: 1500, owned: [], cards: {}, tp: 200, favClub: 'ARS', dreamXI: null, celeb: 'random', difficulty: 0, halfLen: 150, hints: 0,
+  v: 2, coins: 1500, owned: [], cards: {}, tp: 200, favClub: 'ARS', dreamXI: null, celeb: 'random', difficulty: 0, halfLen: 150, hints: 0, gfx: '3d',
   sound: true, voice: true, career: null, best: {}, played: 0, won: 0, packsOpened: 0, trophies: [], free: 1,
 };
 // first edition of an old card: base rating 83+ = Gold, else Silver

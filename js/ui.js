@@ -355,6 +355,7 @@ function settings() {
   show(`${topBar('Settings')}<div class="panel" style="overflow:auto;touch-action:pan-y">
     ${opt('How hard', 'difficulty', [[0, 'Easy 🙂'], [1, 'Normal'], [2, 'Hard 💪']])}
     ${opt('Match length', 'halfLen', [[90, '3 min'], [150, '5 min'], [240, '8 min'], [300, '10 min']])}
+    ${opt('Graphics', 'gfx', [['3d', '3D stadium'], ['2d', 'Simple (faster)']])}
     ${opt('Sound', 'sound', [[true, 'On'], [false, 'Off']])}
     ${opt('Commentator voice', 'voice', [[true, 'On'], [false, 'Off']])}
     <div class="opt"><button class="btn blue" ${on('bk', backupBox)}>💾 Save backup</button><button class="btn blue" ${on('ld', restoreBox)}>📥 Load backup</button><button class="btn grey" ${on('cr', credits)}>📷 Photo credits</button></div>
@@ -384,6 +385,7 @@ function credits() {
   const rows = Object.entries(PHOTOS).map(([id, ph]) => ({ n: PLAYER_BY_ID[id]?.name || id.split(':')[1], ...ph, a: String(ph.a || '').replace(/\[https?:\/\/\S+\s+([^\]]+)\]/g, '$1').trim() })).sort((a, b) => a.n.localeCompare(b.n));
   show(`${topBar('Photo credits', settings)}<div class="panel" style="overflow:auto;touch-action:pan-y;font-size:14px">
     <p style="font-size:16px">Player photos come from <b>Wikimedia Commons</b> and are free to use under the licence shown (CC = Creative Commons, see creativecommons.org/licenses). They were cut to a head-and-shoulders square and made smaller. Players without a free photo get a drawn picture. Ross FC 27 is a family game, not linked to any club or league.</p>
+    <p style="font-size:16px"><b>3D match:</b> the 3D players and their movements come from the <b>Universal Animation Library by Quaternius</b> (quaternius.com, via github.com/J-Ponzo/gltf-universal-animation-library), licence <b>CC0 1.0</b> (public domain). The 3D drawing uses <b>three.js</b> (threejs.org), MIT licence, copyright 2010-2026 three.js authors (version 0.187). The stadium, pitch, ball and crowd are made in the game's own code.</p>
     <table class="tbl credits"><tr><th style="text-align:left">Player</th><th style="text-align:left">Photo by</th><th>Licence</th><th style="text-align:left">Source</th></tr>
     ${rows.map(r => `<tr><td style="text-align:left">${esc(r.n)}</td><td style="text-align:left">${esc(r.a || 'Unknown')}</td><td>${esc(r.l)}</td><td style="text-align:left"><a href="${esc(r.u)}" target="_blank" rel="noopener">${esc((r.t || '').replace(/^File:/, ''))}</a></td></tr>`).join('')}</table></div>`);
 }

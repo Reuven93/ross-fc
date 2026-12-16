@@ -109,20 +109,32 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) pause
 
 function frame(now) {
   requestAnimationFrame(frame);
+  const use3d = !!(match && view3d && S.gfx !== '2d');
+  if (view3d) view3d.show(use3d);
   if (!match) { ctx.clearRect(0, 0, W, H); return; }
   let dt = Math.min(0.05, (now - last) / 1000); last = now;
   // fixed small steps keep the ball physics steady
   while (dt > 0) { const s = Math.min(dt, 1 / 60); match.update(s); dt -= s; if (!match) return; }
+  match.overlay = use3d; // 3D: the 2D canvas only draws the HUD, names and power bar on top
+  if (use3d) { match.cam.setup(W, H); try { view3d.render(match, W, H, now); } catch (e) { console.error(e); view3d.show(false); view3d = null; match.overlay = false; } }
   match.draw(ctx, W, H);
   const showPads = ['play', 'setpiece', 'kickoff', 'pens', 'drill'].includes(match.state) && !match.paused;
   if (showPads) match.humans.forEach(h => h.pad.draw(ctx, match.attacking(h.side), W, H));
   if (net) net.tick(now);
 }
 requestAnimationFrame(frame);
+// 3D stadium (three.js, in the repo). Loaded in the background; until it is ready, or if it fails, the 2D view draws the match.
+let view3d = null;
+function load3d() {
+  if (view3d || load3d.busy || S.gfx === '2d') return; load3d.busy = true;
+  import('./view3d.js').then(m => m.createView3D()).then(v => { view3d = v; canvas.parentNode.insertBefore(v.canvas, canvas); v.show(false); })
+    .catch(e => console.error('3D view off:', e)).finally(() => { load3d.busy = false; });
+}
+load3d(); setInterval(load3d, 3000); // also picks it up when 3D is turned on again in Settings
 
 initUI({ start, home, startNet });
 window.__rossOK = true; try { sessionStorage.removeItem('rfcHeal'); } catch (e) { /* private mode */ }
 // offline support
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 // read-only peek for tests (CDP): window.__rossfc.match / .net
-Object.defineProperty(window, '__rossfc', { value: { get match() { return match; }, get net() { return net; } } });
+Object.defineProperty(window, '__rossfc', { value: { get match() { return match; }, get net() { return net; }, get view3d() { return view3d; } } });

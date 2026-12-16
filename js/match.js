@@ -807,11 +807,13 @@ export class Match {
   updateCamera(dt, replay) {
     const c = this.cam, b = this.ball; let fx = b.x, fy = b.y, dist = 23, hgt = 9.5, fz = 1.12;
     if (this.state === 'pens') { const tp = [83.5, GY, 3.4], tt = [PW, GY, 1.3]; c.pos = tp; c.tgt = tt; c.f = c.H * 1.35; return; }
-    if (this.state === 'goal' && this.scorer) { fx = this.scorer.x; fy = this.scorer.y + 3.5; dist = 11; hgt = 4.2; fz = 1.25; }
+    if (this.state === 'goal' && this.scorer) { fx = this.scorer.x; fy = this.scorer.y + 3.5; dist = 11; hgt = 4.2; fz = 1.25; if (this.overlay) { fy = (this.scorer.y + 1 - 3.4) / 0.9; dist = 9; hgt = 3.2; } }
     if (replay) { dist = 16; hgt = 6.5; fz = 1.15; }
     // broadcast cam: look a little ahead of a moving ball
     else if (this.state !== 'goal') { fx += clamp(b.vx || 0, -14, 14) * 0.35; fy += clamp(b.vy || 0, -10, 10) * 0.12; }
-    const tx = clamp(fx, 16, PW - 16), ty = clamp(fy * 0.9 + 3.4, 9, 58);
+    if (this.overlay && this.state !== 'goal') fz *= 1.28; // 3D view: closer, players read better (FC Mobile style)
+    const edge = this.state === 'goal' ? 5 : 16; // goal close-up: follow the scorer to the corner flag
+    const tx = clamp(fx, edge, PW - edge), ty = clamp(fy * 0.9 + 3.4, 9, 58);
     const k = Math.min(1, dt * (replay ? 6 : 3.2));
     c.tgt[0] += (tx - c.tgt[0]) * k; c.tgt[1] += (ty - c.tgt[1]) * k; c.tgt[2] = 0;
     const want = [c.tgt[0], c.tgt[1] - dist, hgt]; if (replay) { want[0] = c.tgt[0] + (b.x > PW / 2 ? -9 : 9); }
@@ -821,6 +823,7 @@ export class Match {
 
   draw(ctx, W, H) {
     const c = this.cam; c.setup(W, H);
+    if (this.overlay) return this.drawOverlay(ctx, W, H);
     drawStadium(ctx, c, this.t, this.excite, this.teams[0].kit.shirt, this.teams[1].kit.shirt);
     drawPitch(ctx, c, this.t); drawNearBoards(ctx, c, this.t);
     drawGoal(ctx, c, 0, 'back', this.t, this.ball); drawGoal(ctx, c, 1, 'back', this.t, this.ball);
@@ -837,6 +840,23 @@ export class Match {
     items.sort((a, b) => b.y - a.y); for (const it of items) it.f();
     this.drawPower(ctx, c);
     drawGoal(ctx, c, 0, 'front'); drawGoal(ctx, c, 1, 'front');
+    if (this.state === 'pens') this.drawPensHud(ctx, W, H);
+    this.fx.draw(ctx);
+    this.drawHud(ctx, W, H);
+  }
+  // 3D mode: the world is drawn by view3d.js under this canvas; here only names, cones, power bar and the HUD
+  drawOverlay(ctx, W, H) {
+    const c = this.cam; ctx.clearRect(0, 0, W, H);
+    for (const k of this.cones) { const p = c.p(k.x, k.y); ctx.fillStyle = k.hit ? '#7dff6a' : '#ff7a00'; ctx.beginPath(); ctx.moveTo(p[0], p[1] - p[2] * 0.7); ctx.lineTo(p[0] - p[2] * 0.25, p[1]); ctx.lineTo(p[0] + p[2] * 0.25, p[1]); ctx.fill(); }
+    if (this.drill && this.drill.mode === 'drill-shoot') for (const t of this.targets) { const p = c.p(PW, t.y, t.z); ctx.strokeStyle = '#ffd23d'; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(p[0], p[1], p[2] * 0.8, 0, 7); ctx.stroke(); }
+    for (const p of this.players) {
+      if (p.hidden) continue;
+      const lbl = (p.human && this.state !== 'goal' && this.state !== 'replay') || (this.state === 'goal' && p === this.scorer) ? p.short : null; if (!lbl) continue;
+      const q = c.p(p.x, p.y, 2.25 + (p.z || 0)); const fs = Math.max(13, Math.min(22, q[2] * 0.3)); ctx.font = `800 ${fs}px system-ui, Arial`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      const tw = ctx.measureText(lbl).width + fs * 0.9; ctx.fillStyle = 'rgba(8,10,34,0.82)'; roundRect(ctx, q[0] - tw / 2, q[1] - fs * 0.62, tw, fs * 1.24, fs * 0.62); ctx.fill();
+      ctx.strokeStyle = p.human ? (p.side === 0 ? '#3dd6ff' : '#ff9d3d') : 'rgba(255,255,255,0.5)'; ctx.lineWidth = 2; ctx.stroke(); ctx.fillStyle = '#fff'; ctx.fillText(lbl, q[0], q[1] + 1);
+    }
+    this.drawPower(ctx, c);
     if (this.state === 'pens') this.drawPensHud(ctx, W, H);
     this.fx.draw(ctx);
     this.drawHud(ctx, W, H);
