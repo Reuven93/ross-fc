@@ -1,0 +1,11 @@
+<!DOCTYPE html><html><body style="margin:0;background:#0b0f2a"><canvas id="c"></canvas><script>
+// Draws the app icon. Open with ?s=512 and take a screenshot of that size.
+const s = +(new URLSearchParams(location.search).get('s') || 512), c = document.getElementById('c'); c.width = c.height = s; const x = c.getContext('2d'); x.scale(s / 512, s / 512);
+const g = x.createLinearGradient(0, 0, 512, 512); g.addColorStop(0, '#3a1d7a'); g.addColorStop(1, '#0b0f2a'); x.fillStyle = g; x.fillRect(0, 0, 512, 512);
+x.fillStyle = '#EF0107'; x.beginPath(); x.moveTo(256, 60); x.lineTo(420, 120); x.lineTo(400, 330); x.quadraticCurveTo(256, 460, 256, 460); x.quadraticCurveTo(256, 460, 112, 330); x.lineTo(92, 120); x.closePath(); x.fill();
+x.lineWidth = 14; x.strokeStyle = '#fff'; x.stroke();
+const b = x.createRadialGradient(225, 215, 10, 256, 245, 95); b.addColorStop(0, '#bfe4ff'); b.addColorStop(0.5, '#2f7bff'); b.addColorStop(1, '#0a2a8a'); x.fillStyle = b; x.beginPath(); x.arc(256, 245, 92, 0, 7); x.fill();
+x.fillStyle = '#fff'; for (const [a, r] of [[0, 0], [0, 55], [2.1, 55], [4.2, 55]]) { x.beginPath(); x.arc(256 + Math.cos(a) * r, 245 + Math.sin(a) * r, 22, 0, 7); x.fill(); }
+x.font = '900 italic 74px system-ui, sans-serif'; x.textAlign = 'center'; x.fillStyle = '#fff'; x.fillText('ROSS FC', 256, 410);
+x.fillStyle = '#ffd23d'; x.font = '900 italic 40px system-ui'; x.fillText('27', 256, 452);
+</script></body></html>

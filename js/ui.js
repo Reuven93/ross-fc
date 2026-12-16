@@ -1,0 +1,296 @@
+// Menus: home, team pick, packs, my team, training, career, celebrations, settings, results.
+import { CLUBS, PL, UCL_OTHERS, club, bestXI, teamRating, pickKits, makeTeam, tier, ALL_PLAYERS, ICON_PLAYERS, PLAYER_BY_ID, SLOT_POS, fits, ICON_CLUB } from './data.js';
+import { S, save, addCoins, own } from './store.js';
+import { newCareer, nextFixture, recordResult, sortTbl } from './career.js';
+import { CELEBS } from './match.js';
+import { Camera, drawPlayer } from './render.js';
+import * as SFX from './audio.js';
+
+const $ui = document.getElementById('ui');
+let G = null; // game api from main.js
+const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const CELEB_NAMES = { knee: 'Knee Slide', siu: 'SIUUU!', heart: 'Finger Heart', shh: 'Shhh!', mbappe: 'Mbappé Arms', L: 'The L Dance', monkey: 'Monkey Dance', unicorn: 'Unicorn Gallop', random: 'Surprise Me!' };
+
+export function initUI(api) { G = api; home(); }
+function show(html, cls = '') { $ui.classList.remove('hidden'); $ui.innerHTML = `<div class="screen ${cls}">${html}</div>`; bindClicks(); }
+export function hideUI() { $ui.classList.add('hidden'); $ui.innerHTML = ''; }
+let handlers = {};
+function on(id, fn) { handlers[id] = fn; return `data-act="${id}"`; }
+function bindClicks() {
+  $ui.querySelectorAll('[data-act]').forEach(el => el.addEventListener('click', (e) => { e.stopPropagation(); SFX.unlockAudio(); SFX.click(); const f = handlers[el.dataset.act]; if (f) f(el); }));
+}
+function topBar(title, backTo = home) {
+  handlers = {};
+  return `<div class="top"><button class="back" ${on('back', backTo)}>◀ Back</button><h2>${title}</h2><div class="spacer"></div><div class="coins">🪙 ${S.coins.toLocaleString()}</div></div>`;
+}
+export function crest(c, size) {
+  const b = c.badge || { bg: c.kit.home.shirt, fg: '#fff', ring: '#fff' };
+  return `<div class="crest" style="background:${b.bg};color:${b.fg};border-color:${b.ring};${size ? `width:${size}px;height:${size}px` : ''}">${c.short}</div>`;
+}
+function shirtSVG(k) {
+  const pat = k.pattern === 'stripes' ? `<rect x="22" y="6" width="7" height="50" fill="${k.alt}"/><rect x="36" y="6" width="7" height="50" fill="${k.alt}"/><rect x="8" y="6" width="7" height="50" fill="${k.alt}"/>` :
+    k.pattern === 'hoops' ? `<rect x="0" y="18" width="64" height="8" fill="${k.alt}"/><rect x="0" y="36" width="64" height="8" fill="${k.alt}"/>` :
+    k.pattern === 'halves' ? `<rect x="29" y="0" width="40" height="64" fill="${k.alt}"/>` : k.pattern === 'sash' ? `<polygon points="10,6 22,6 54,60 42,60" fill="${k.alt}"/>` : '';
+  return `<svg class="shirt" viewBox="0 0 58 62"><defs><clipPath id="c${k.shirt.slice(1)}${k.alt.slice(1)}"><path d="M14 4 L22 2 Q29 8 36 2 L44 4 L57 14 L50 24 L45 20 L45 60 L13 60 L13 20 L8 24 L1 14 Z"/></clipPath></defs>
+  <g clip-path="url(#c${k.shirt.slice(1)}${k.alt.slice(1)})"><rect width="58" height="62" fill="${k.shirt}"/>${pat}<rect x="0" y="0" width="13" height="30" fill="${k.sleeve || k.shirt}" opacity="0.95"/><rect x="45" y="0" width="13" height="30" fill="${k.sleeve || k.shirt}" opacity="0.95"/></g>
+  <path d="M14 4 L22 2 Q29 8 36 2 L44 4 L57 14 L50 24 L45 20 L45 60 L13 60 L13 20 L8 24 L1 14 Z" fill="none" stroke="rgba(0,0,0,0.35)" stroke-width="1.5"/></svg>`;
+}
+export function cardHTML(p, extra = '', attrs = '') {
+  const c = club(p.club); const gk = p.pos === 'GK';
+  const L = gk ? ['DIV', 'HAN', 'KIC', 'REF', 'SPD', 'POS'] : ['PAC', 'SHO', 'PAS', 'DRI', 'DEF', 'PHY'];
+  const v = [p.pac, p.sho, p.pas, p.dri, p.def, p.phy];
+  return `<div class="card ${tier(p)} ${extra}" ${attrs}><div class="ovr">${p.ovr}</div><div class="pos">${p.pos}</div><div class="clb">${c ? c.short : ''}</div>${shirtSVG(c.kit.home)}
+  <div class="nm">${esc(p.name.split(' ').slice(-1)[0] === p.name ? p.name : p.name.split(' ').slice(1).join(' '))}</div><div class="st">${L.map((l, i) => `<span>${v[i]} ${l}</span>`).join('')}</div></div>`;
+}
+
+// ---------- home ----------
+export function home() {
+  const fav = club(S.favClub);
+  handlers = {};
+  show(`<div class="top"><div class="logo">ROSS FC <small>27</small></div><div class="spacer"></div>${crest(fav)}<div class="coins">🪙 ${S.coins.toLocaleString()}</div><button class="back" ${on('set', settings)}>⚙️</button></div>
+  <div class="grid">
+    <button class="tile big t1" ${on('quick', () => pickTeams('quick'))}><span class="ic">⚽</span>QUICK MATCH<span class="sub">Play the computer · any team</span></button>
+    <button class="tile t2" ${on('career', career)}><span class="ic">🏆</span>CAREER<span class="sub">Premier League + Champions League</span></button>
+    <button class="tile t4" ${on('packs', packs)}><span class="ic">🎁</span>PACKS${S.free ? `<span class="badge-dot">${S.free} FREE</span>` : ''}<span class="sub">Get new players</span></button>
+    <button class="tile t3" ${on('team', myTeam)}><span class="ic">⭐</span>MY TEAM<span class="sub">Dream Team · ${S.owned.length} cards</span></button>
+    <button class="tile t5" ${on('train', training)}><span class="ic">🎯</span>TRAINING<span class="sub">Skills = coins + packs</span></button>
+    <button class="tile t6" ${on('two', () => pickTeams('two'))}><span class="ic">👫</span>2 PLAYERS<span class="sub">Same iPad, one side each</span></button>
+    <button class="tile t7" ${on('pens', () => pickTeams('pens'))}><span class="ic">🥅</span>PENALTIES<span class="sub">Shootout!</span></button>
+    <button class="tile t9" ${on('celebs', celebs)}><span class="ic">🕺</span>CELEBRATIONS<span class="sub">${CELEB_NAMES[S.celeb]}</span></button>
+    <button class="tile t8" ${on('wifi', () => modal('Play a friend on Wi-Fi', 'Coming in the next update: play your cousin on another iPad. For now, use 2 PLAYERS on one iPad.'))}><span class="ic">📶</span>WI-FI MATCH<span class="sub">Coming soon</span></button>
+  </div>`);
+}
+function modal(title, text, btns = [['OK', null]]) {
+  const m = document.createElement('div'); m.className = 'modal';
+  m.innerHTML = `<div class="panel"><h2>${title}</h2><p style="font-size:18px">${text}</p><div class="row" style="justify-content:center">${btns.map((b, i) => `<button class="btn ${i ? 'grey' : ''}" data-i="${i}">${b[0]}</button>`).join('')}</div></div>`;
+  m.querySelectorAll('button').forEach(b => b.addEventListener('click', (e) => { e.stopPropagation(); SFX.click(); m.remove(); const f = btns[+b.dataset.i][1]; if (f) f(); }));
+  ($ui.firstElementChild || $ui).appendChild(m);
+}
+
+// ---------- team picking ----------
+function dreamTeamClub() { const fav = club(S.favClub); return { ...fav, id: 'DRM', name: 'Dream Team', short: 'DRM', players: dreamXI(), badge: { bg: '#ffd23d', fg: '#231a00', ring: '#fff' } }; }
+export function dreamXI() {
+  if (!S.dreamXI || S.dreamXI.length !== 11 || S.dreamXI.some(id => !PLAYER_BY_ID[id])) { S.dreamXI = bestXI(club(S.favClub).players).map(p => p.id); save(); }
+  return S.dreamXI.map(id => PLAYER_BY_ID[id]);
+}
+function pickTeams(mode) {
+  const st = { step: 0, picks: [S.favClub === 'DRM' ? 'DRM' : 'DRM', null], tab: 'PL' };
+  st.picks[0] = 'DRM';
+  const render = () => {
+    const title = mode === 'two' ? (st.step === 0 ? 'Player 1: pick your team' : 'Player 2: pick your team') : st.step === 0 ? 'Pick your team' : 'Pick the other team';
+    const list = st.tab === 'PL' ? PL : st.tab === 'UCL' ? UCL_OTHERS : [];
+    const clubs = st.tab === 'DRM' ? [dreamTeamClub()] : list;
+    const cur = st.picks[st.step];
+    const a = st.picks[0] && teamFor(st.picks[0]), b = st.picks[1] && teamFor(st.picks[1]);
+    show(`${topBar(title, st.step ? () => { st.step = 0; render(); } : home)}
+      <div class="tabs"><button class="tab ${st.tab === 'DRM' ? 'on' : ''}" ${on('tD', () => { st.tab = 'DRM'; render(); })}>⭐ My Dream Team</button>
+      <button class="tab ${st.tab === 'PL' ? 'on' : ''}" ${on('tP', () => { st.tab = 'PL'; render(); })}>Premier League</button>
+      <button class="tab ${st.tab === 'UCL' ? 'on' : ''}" ${on('tU', () => { st.tab = 'UCL'; render(); })}>Champions League</button>
+      <div class="spacer"></div>
+      <div class="vs" style="margin:0;gap:14px">${a ? crest(a, 40) : ''}<b class="x" style="font-size:24px">VS</b>${b ? crest(b, 40) : '<div class="crest" style="width:40px;height:40px;border-color:#555">?</div>'}</div>
+      <button class="btn green" ${st.step === 1 && !st.picks[1] ? 'disabled' : ''} ${on('next', () => { if (st.step === 0) { st.step = 1; st.tab = 'PL'; render(); } else go(); })}>${st.step === 0 ? 'NEXT ▶' : 'KICK OFF ▶'}</button></div>
+      <div class="clubs">${clubs.map(c => `<button class="club ${cur === c.id ? 'on' : ''}" ${on('c' + c.id, () => { st.picks[st.step] = c.id; render(); })}>${crest(c)}<div>${esc(c.name)}<div class="r">⭐ ${teamRating(c.id === 'DRM' ? c.players : bestXI(c.players))}</div></div></button>`).join('')}</div>`);
+  };
+  const go = () => {
+    const [h, a] = [teamFor(st.picks[0]), teamFor(st.picks[1])];
+    const [kh, ka] = pickKits(h, a);
+    const home = makeTeam(h, h.id === 'DRM' ? h.players : bestXI(h.players), kh, h.name); home.short = h.short;
+    const away = makeTeam(a, a.id === 'DRM' ? a.players : bestXI(a.players), ka, a.name); away.short = a.short;
+    if (home.short === away.short) away.short = away.short + '2';
+    const humans = mode === 'two' ? 2 : 1;
+    G.start({ home, away, humans, mode: mode === 'pens' ? 'pens' : 'match', knockout: false }, (res) => results(res, { type: mode }));
+  };
+  render();
+}
+const teamFor = (id) => id === 'DRM' ? dreamTeamClub() : club(id);
+
+// ---------- results + rewards ----------
+function results(res, ctx) {
+  handlers = {};
+  if (res.drill) {
+    const coins = res.score * 25; const pack = (res.drill === 'drill-shoot' && res.score >= 10) || (res.drill === 'drill-dribble' && res.score >= 30);
+    addCoins(coins); if (pack) { S.free++; save(); }
+    const best = S.best[res.drill] || 0; if (res.score > best) { S.best[res.drill] = res.score; save(); }
+    show(`${topBar('Training done!', training)}<div class="panel" style="text-align:center;margin:auto"><h2 style="font-size:60px">${res.score} points</h2>
+      <p style="font-size:22px">+${coins} coins 🪙 ${pack ? '<br>+1 FREE PACK 🎁' : ''}</p><p class="muted">Best: ${Math.max(best, res.score)}</p>
+      <div class="row" style="justify-content:center"><button class="btn green" ${on('again', () => G.start({ drill: res.drill }, (r) => results(r, ctx)))}>AGAIN</button><button class="btn blue" ${on('tr', training)}>TRAINING</button></div></div>`);
+    return;
+  }
+  const humanSide = 0; const [h, a] = res.score; const two = ctx.type === 'two';
+  const pensW = res.pens ? (res.pens[0] > res.pens[1] ? 0 : 1) : null;
+  const won = h > a || (h === a && pensW === 0), drew = h === a && pensW === null;
+  let coins = 0, pack = false;
+  if (!two) { coins = (won ? 400 : drew ? 250 : 150) + h * 50; pack = won || ctx.type === 'career'; S.played++; if (won) S.won++; addCoins(coins); if (pack) S.free++; save(); }
+  const sc = (side) => res.scorers.filter(s => s.side === side).map(s => `⚽ ${esc(s.name)} ${s.min}'`).join('<br>');
+  const title = two ? (won ? `${esc(res.home.name)} WIN!` : drew ? 'DRAW!' : `${esc(res.away.name)} WIN!`) : won ? 'YOU WIN! 🎉' : drew ? 'DRAW' : 'GOOD GAME!';
+  if (won) { SFX.fanfare(); }
+  show(`<div class="top"><h2>${title}</h2><div class="spacer"></div><div class="coins">🪙 ${S.coins.toLocaleString()}</div></div>
+    <div class="vs">${['home', 'away'].map((k, i) => `<div class="side">${crest(res[k], 90)}${esc(res[k].name)}<div class="muted" style="font-size:15px;margin-top:6px">${sc(i)}</div></div>${i === 0 ? `<div class="x">${h} - ${a}${res.pens ? `<div style="font-size:18px">(${res.pens[0]}-${res.pens[1]} pens)</div>` : ''}</div>` : ''}`).join('')}</div>
+    <div class="panel" style="text-align:center;font-size:20px;font-weight:800">${two ? 'Great match!' : `+${coins} coins 🪙 ${pack ? ' · +1 FREE PACK 🎁' : ''}`}<div class="muted" style="font-size:15px;margin-top:6px">Shots ${res.stats.shots[0]} - ${res.stats.shots[1]} · Possession ${Math.round(100 * res.stats.poss[0] / ((res.stats.poss[0] + res.stats.poss[1]) || 1))}%</div></div>
+    <div class="row" style="justify-content:center;margin-top:16px">${ctx.type === 'career' ? `<button class="btn green" ${on('cont', career)}>CONTINUE CAREER ▶</button>` : `<button class="btn green" ${on('home', home)}>HOME</button>`}${pack ? `<button class="btn gold" ${on('open', packs)}>OPEN PACK 🎁</button>` : ''}</div>`);
+}
+
+// ---------- packs ----------
+const PACKS = [
+  { id: 'free', name: 'Free Pack', ic: '🎁', cost: 0, cls: 't3', desc: '3 players · one 82+', n: 3, rule: (i) => i === 0 ? [82, 99] : [74, 99] },
+  { id: 'gold', name: 'Gold Pack', ic: '🟨', cost: 500, cls: 't4', desc: '3 players 75+', n: 3, rule: () => [75, 99] },
+  { id: 'rare', name: 'Super Pack', ic: '💎', cost: 1200, cls: 't2', desc: '5 players · one 85+', n: 5, rule: (i) => i === 0 ? [85, 99] : [78, 99] },
+  { id: 'icon', name: 'Icon Pack', ic: '👑', cost: 3000, cls: 't5', desc: '1 Icon legend + 2 players 83+', n: 3, rule: (i) => i === 0 ? 'icon' : [83, 99] },
+];
+function packs() {
+  show(`${topBar('Packs')}<div class="packs">${PACKS.map(p => {
+    const can = p.id === 'free' ? S.free > 0 : S.coins >= p.cost;
+    return `<button class="pack ${p.cls}" ${can ? '' : 'disabled style="opacity:.45"'} ${on('p' + p.id, () => can && openPack(p))}><div class="ic">${p.ic}</div>${p.name}<div class="desc">${p.desc}</div><div class="cost">${p.id === 'free' ? `${S.free} to open` : `🪙 ${p.cost}`}</div></button>`;
+  }).join('')}</div><p class="muted" style="text-align:center">Win matches and do training to get free packs and coins. Players you already have turn into 150 coins.</p>`);
+}
+function drawCards(pk) {
+  const got = [], ids = new Set();
+  for (let i = 0; i < pk.n; i++) {
+    const r = pk.rule(i); let pool;
+    if (r === 'icon') pool = ICON_PLAYERS; else pool = ALL_PLAYERS.filter(p => p.club !== 'ICN' && p.ovr >= r[0] && p.ovr <= r[1]);
+    pool = pool.filter(p => !ids.has(p.id));
+    // weight towards players you don't own yet
+    const fresh = pool.filter(p => !S.owned.includes(p.id)); const src = fresh.length && Math.random() < 0.8 ? fresh : pool;
+    const p = src[(Math.random() * src.length) | 0]; ids.add(p.id); got.push(p);
+  }
+  return got.sort((a, b) => (b.club === 'ICN') - (a.club === 'ICN') || b.ovr - a.ovr);
+}
+function openPack(pk) {
+  if (pk.id === 'free') S.free--; else S.coins -= pk.cost; S.packsOpened++; save();
+  const cards = drawCards(pk); const isNew = cards.map(c => own(c.id)); let dupCoins = 0; isNew.forEach(n => { if (!n) dupCoins += 150; }); if (dupCoins) addCoins(dupCoins);
+  const best = cards[0], walk = best.club === 'ICN' || best.ovr >= 86;
+  const o = document.createElement('div'); o.className = 'opening'; $ui.firstElementChild.appendChild(o);
+  const reveal = () => {
+    o.innerHTML = `<div class="stage">${cards.map((c, i) => `<div class="flip" data-i="${i}"><div class="backf">⚽</div><div class="face ${i === 0 && walk ? 'glow' : ''}">${cardHTML(c, isNew[i] ? 'new' : '')}</div></div>`).join('')}</div>
+      <p class="muted" style="margin-top:18px">Tap a card to turn it${dupCoins ? ` · already had some: +${dupCoins} coins` : ''}</p><div class="row"><button class="btn gold" id="all">TURN ALL</button><button class="btn green" id="done">DONE</button></div>`;
+    const flips = [...o.querySelectorAll('.flip')];
+    flips.forEach(f => f.addEventListener('click', () => { if (!f.classList.contains('done')) { f.classList.add('done'); SFX.click(); } }));
+    o.querySelector('#all').addEventListener('click', () => flips.forEach((f, i) => setTimeout(() => { f.classList.add('done'); SFX.click(); }, i * 180)));
+    o.querySelector('#done').addEventListener('click', () => { o.remove(); packs(); });
+  };
+  if (walk) {
+    const c = club(best.club); const steps = [best.club === 'ICN' ? '👑 ICON!' : '🔥 WALKOUT!', best.pos, c.name, `${best.ovr}`];
+    let i = 0; SFX.fanfare();
+    const next = () => { if (i >= steps.length) { reveal(); setTimeout(() => { const f = o.querySelector('.flip'); if (f) f.classList.add('done'); }, 300); return; } o.innerHTML = `<div class="walkout" style="color:${i === 2 ? '#7fe8ff' : '#ffd23d'}">${esc(steps[i])}</div>`; i++; SFX.kick(0.8); setTimeout(next, 900); };
+    next();
+  } else reveal();
+}
+
+// ---------- my team ----------
+const SLOT_XY = [[50, 90], [12, 68], [36, 74], [64, 74], [88, 68], [22, 45], [50, 52], [78, 45], [14, 20], [50, 13], [86, 20]];
+function myTeam(sel = null) {
+  const xi = dreamXI(); const fav = club(S.favClub);
+  const ownedP = S.owned.map(id => PLAYER_BY_ID[id]).filter(Boolean);
+  const pool = [...new Map([...fav.players, ...ownedP].map(p => [p.id, p])).values()];
+  let side = '';
+  if (sel !== null) {
+    const slot = SLOT_POS[sel];
+    const cand = pool.filter(p => (slot === 'GK') === (p.pos === 'GK') && !S.dreamXI.includes(p.id)).sort((a, b) => (fits(slot, a.pos) < 0) - (fits(slot, b.pos) < 0) || b.ovr - a.ovr);
+    side = `<h2 style="font-size:22px;margin-bottom:8px">Pick a ${slot}</h2><div class="cards">${cand.map(p => cardHTML(p, 'small', on('pick' + p.id, () => { S.dreamXI[sel] = p.id; save(); myTeam(); }))).join('') || '<p class="muted">Open packs to get more players!</p>'}</div>`;
+  } else {
+    side = `<h2 style="font-size:22px;margin-bottom:8px">Tap a player to swap him</h2>
+      <div class="opt">Base club: <button class="tab on" ${on('favc', chooseFav)}>${esc(fav.name)} ▾</button></div>
+      <div class="opt"><button class="btn grey" ${on('auto', () => { S.dreamXI = bestXI(pool).map(p => p.id); save(); myTeam(); })}>⚡ Best team for me</button></div>
+      <p class="muted">You have ${S.owned.length} cards. Your Dream Team plays in ${esc(fav.name)} kits.</p>`;
+  }
+  show(`${topBar(`Dream Team · ⭐ ${teamRating(xi)}`)}<div class="pitchbox"><div class="mini-pitch">${xi.map((p, i) => `<div class="slot" style="left:${SLOT_XY[i][0]}%;top:${SLOT_XY[i][1]}%">${cardHTML(p, sel === i ? 'pick' : '', on('s' + i, () => myTeam(i)))}</div>`).join('')}</div><div class="side-list">${side}</div></div>`);
+}
+function chooseFav() {
+  show(`${topBar('Pick your club', () => myTeam())}<div class="clubs">${CLUBS.map(c => `<button class="club ${S.favClub === c.id ? 'on' : ''}" ${on('f' + c.id, () => { S.favClub = c.id; S.dreamXI = null; save(); myTeam(); })}>${crest(c)}<div>${esc(c.name)}</div></button>`).join('')}</div>`);
+}
+
+// ---------- training ----------
+function training() {
+  show(`${topBar('Training')}<div class="grid" style="grid-template-columns:repeat(3,1fr)">
+    <button class="tile t1" ${on('ds', () => G.start({ drill: 'drill-shoot' }, (r) => results(r, {})))}><span class="ic">🎯</span>SHOOTING<span class="sub">60 seconds. Goal = 1, yellow ring = 3. 10+ points = free pack. Best: ${S.best['drill-shoot'] || 0}</span></button>
+    <button class="tile t3" ${on('dd', () => G.start({ drill: 'drill-dribble' }, (r) => results(r, {})))}><span class="ic">🔶</span>DRIBBLING<span class="sub">Weave past the cones. Use SPRINT and SKILL. 30+ = free pack. Best: ${S.best['drill-dribble'] || 0}</span></button>
+    <button class="tile t5" ${on('dp', () => pickTeams('pens'))}><span class="ic">🥅</span>PENALTIES<span class="sub">Shootout against any team</span></button>
+  </div><p class="muted" style="text-align:center">Every point = 25 coins.</p>`);
+}
+
+// ---------- career ----------
+function career() {
+  const C = S.career;
+  if (!C) {
+    show(`${topBar('Career: pick your club')}<p class="muted">Play the Premier League and the Champions League. Win trophies!</p><div class="clubs">${PL.map(c => `<button class="club ${S.favClub === c.id ? 'on' : ''}" ${on('k' + c.id, () => { newCareer(c.id); career(); })}>${crest(c)}<div>${esc(c.name)}<div class="r">⭐ ${teamRating(bestXI(c.players))}</div></div></button>`).join('')}</div>`);
+    return;
+  }
+  const me = club(C.me); const fx = nextFixture();
+  const plT = sortTbl(C.plTbl), clT = sortTbl(C.uclTbl);
+  const tbl = (rows, n) => `<table class="tbl"><tr><th>#</th><th style="text-align:left">Club</th><th>P</th><th>W</th><th>D</th><th>L</th><th>GD</th><th>Pts</th></tr>${rows.slice(0, n).map((r, i) => `<tr class="${r.id === C.me ? 'me' : ''}"><td>${i + 1}</td><td>${esc(club(r.id).name)}</td><td>${r.p}</td><td>${r.w}</td><td>${r.d}</td><td>${r.l}</td><td>${r.gf - r.ga}</td><td><b>${r.pts}</b></td></tr>`).join('')}</table>`;
+  let main;
+  if (C.done) {
+    main = `<div class="panel" style="text-align:center"><h2>Season ${C.season} over!</h2><p style="font-size:22px">Premier League: ${C.plPos}${['st', 'nd', 'rd'][C.plPos - 1] || 'th'} place</p>
+      <p style="font-size:22px">${C.trophies.filter(t => t.endsWith(' ' + C.season)).map(t => '🏆 ' + t).join('<br>') || 'No trophy this time. Next season!'}</p>
+      <button class="btn green" ${on('ns', () => { newCareer(C.me); career(); })}>NEXT SEASON ▶</button></div>`;
+  } else {
+    const h = club(fx.home), a = club(fx.away);
+    main = `<div class="panel" style="text-align:center"><div class="muted" style="font-size:18px">${fx.label}</div>
+      <div class="vs">${crest(h, 80)}<div class="x">VS</div>${crest(a, 80)}</div><div style="font-weight:900;font-size:22px">${esc(h.name)} v ${esc(a.name)}</div>
+      <div class="row" style="justify-content:center;margin-top:12px"><button class="btn green" ${on('play', () => playCareer(fx))}>PLAY ▶</button><button class="btn grey" ${on('sim', () => { simCareer(fx); })}>Skip (computer plays)</button></div></div>`;
+  }
+  show(`${topBar(`${esc(me.name)} · Season ${C.season}`)}
+    <div style="display:flex;gap:16px;flex:1;min-height:0"><div style="flex:1;display:flex;flex-direction:column;gap:12px">${main}
+      <div class="panel" style="flex:1;overflow:auto"><b>Trophies</b><div style="font-size:18px;margin-top:6px">${(C.trophies.length ? C.trophies.map(t => '🏆 ' + esc(t)).join('<br>') : '<span class="muted">None yet</span>')}</div>
+      <div style="margin-top:10px"><b>Last results</b><div class="muted">${C.results.slice(-4).reverse().map(r => `${club(r.home).short} ${r.hs}-${r.as} ${club(r.away).short}`).join(' · ')}</div></div>
+      <button class="btn grey" style="margin-top:12px;font-size:15px" ${on('quitc', () => modal('Start again?', 'This ends your career.', [['Yes, start again', () => { S.career = null; save(); career(); }], ['No', null]]))}>New career</button></div></div>
+    <div class="panel" style="flex:1.2;overflow:auto;touch-action:pan-y"><div class="tabs"><b style="padding:8px">Premier League</b></div>${tbl(plT, 20)}<div class="tabs" style="margin-top:12px"><b style="padding:8px">Champions League${C.koStage ? ' · ' + C.koStage : ''}</b></div>${tbl(clT, 20)}</div></div>`);
+}
+function playCareer(fx) {
+  // the player's club is always side 0 (attacks left to right); convert back to home/away for the tables
+  const meIsHome = fx.home === S.career.me;
+  const m = club(S.career.me), o = club(meIsHome ? fx.away : fx.home);
+  const [km, ko] = pickKits(m, o);
+  const mine = makeTeam(m, bestXI(m.players), km), opp = makeTeam(o, bestXI(o.players), ko);
+  G.start({ home: mine, away: opp, humans: 1, mode: 'match', knockout: !!fx.knockout }, (res) => {
+    const [a, b] = res.score; const pw = res.pens ? (res.pens[0] > res.pens[1] ? m.id : o.id) : null;
+    recordResult(fx, meIsHome ? a : b, meIsHome ? b : a, pw);
+    results(res, { type: 'career' });
+  });
+}
+function simCareer(fx) {
+  import('./career.js').then(({ simScore }) => { const [x, y] = simScore(fx.home, fx.away); recordResult(fx, x, y, Math.random() < 0.5 ? fx.home : fx.away); career(); });
+}
+
+// ---------- celebrations ----------
+function celebs() {
+  const list = ['random', ...CELEBS];
+  show(`${topBar('Pick your goal celebration')}<div class="celebs">${list.map(c => `<button class="celeb ${S.celeb === c ? 'on' : ''}" ${on('ce' + c, () => { S.celeb = c; save(); celebs(); })}><canvas data-c="${c}" width="240" height="150"></canvas>${CELEB_NAMES[c]}</button>`).join('')}</div>`);
+  const cvs = [...$ui.querySelectorAll('canvas[data-c]')]; const fav = club(S.favClub); const star = dreamXI()[9];
+  const cam = new Camera(); cam.pos = [0, -6, 1.3]; cam.tgt = [0, 0, 1.0];
+  const t0 = performance.now();
+  const loop = () => {
+    if (!cvs[0] || !cvs[0].isConnected) return;
+    const t = (performance.now() - t0) / 1000;
+    for (const cv of cvs) {
+      const ctx = cv.getContext('2d'); ctx.clearRect(0, 0, cv.width, cv.height); cam.f = 240; cam.setup(cv.width, cv.height);
+      let a = cv.dataset.c; if (a === 'random') a = CELEBS[Math.floor(t / 2) % CELEBS.length];
+      const pl = { x: 0, y: 0, z: 0, dir: -Math.PI / 2, anim: a, at: a === 'siu' ? (t % 2.5) : t, phase: 0, spd: 0, kit: fav.kit.home, num: star.num, skin: star.skin, hair: star.hair, n: 1, celebText: star.name.split(' ').pop().toUpperCase() + '!' };
+      if (a === 'knee') pl.dir = 0;
+      drawPlayer(ctx, cam, pl, t);
+    }
+    requestAnimationFrame(loop);
+  };
+  loop();
+}
+
+// ---------- settings ----------
+function settings() {
+  const opt = (label, key, vals) => `<div class="opt">${label}: ${vals.map(([v, l]) => `<button class="tab ${S[key] === v ? 'on' : ''}" ${on(key + v, () => { S[key] = v; save(); SFX.settings.sound = S.sound; SFX.settings.voice = S.voice; settings(); })}>${l}</button>`).join('')}</div>`;
+  show(`${topBar('Settings')}<div class="panel">
+    ${opt('How hard', 'difficulty', [[0, 'Easy'], [1, 'Normal'], [2, 'Hard']])}
+    ${opt('Match length', 'halfLen', [[90, '3 min'], [150, '5 min'], [240, '8 min'], [300, '10 min']])}
+    ${opt('Sound', 'sound', [[true, 'On'], [false, 'Off']])}
+    ${opt('Commentator voice', 'voice', [[true, 'On'], [false, 'Off']])}
+    <p class="muted">Played ${S.played} · Won ${S.won} · Packs opened ${S.packsOpened}</p>
+    <p class="muted">How to play: left thumb moves. SHOOT (hold for power), PASS, THROUGH ball, SKILL move, SPRINT. When the other team has the ball: TACKLE, SWITCH player, PRESS (hold to chase), SLIDE. Tip: tap SHOOT while a cross is coming for a first-time volley or header!</p>
+    <button class="btn grey" ${on('reset', () => modal('Start the whole game again?', 'All cards, coins and career go away.', [['Yes, reset', () => { localStorage.removeItem('rossfc27'); location.reload(); }], ['No', null]]))}>Reset game</button></div>`);
+}
+
+export function pauseMenu(resume, quit) {
+  const m = document.createElement('div'); m.className = 'modal';
+  m.innerHTML = `<div class="panel"><h2>PAUSED</h2><div class="row" style="justify-content:center;margin-top:16px"><button class="btn green" id="r">RESUME</button><button class="btn grey" id="q">QUIT MATCH</button></div></div>`;
+  $ui.classList.remove('hidden'); $ui.innerHTML = ''; $ui.appendChild(m);
+  m.querySelector('#r').addEventListener('click', () => { hideUI(); resume(); });
+  m.querySelector('#q').addEventListener('click', () => { quit(); home(); });
+}
