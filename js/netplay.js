@@ -67,7 +67,7 @@ export class RemotePad {
 // ---------- snapshot: host side ----------
 // {t:'S', q:seq, ts:hostMs, s:stateIdx, c:clock, h:half, g:[score], e:excite,
 //  b:[ballX, ballY, ballZ, ownerIdx|-1],
-//  p:[[x,y,z,dir,animIdx,at,phase,spd,diveDir?] x22],            player i = side*11 + i
+//  p:[[x,y,z,dir,animIdx,at,phase,spd,diveDir?,diveH?(0 low,1 mid,2 high)] x22],            player i = side*11 + i
 //  hd:hiddenBits?, hm:humanBits, ak:attackBits (1 = side 0, 2 = side 1),
 //  gl:[scorerIdx, celebSide, celebIdx, celebText]  (goal state only),
 //  pn:[phase, aimY, aimZ, turn, shooterIdx, keeperIdx, s0, s1, taken0, taken1, kicks0, kicks1]  (penalties only)}
@@ -79,7 +79,7 @@ export function encodeSnap(m, q) {
   o.p = m.players.map((p, i) => {
     if (p.hidden) hd |= 1 << i; if (p.human) hm |= 1 << i;
     const ai = ANIMS.indexOf(p.anim), a = [r2(p.x), r2(p.y), r2(p.z || 0), r2(p.dir), ai < 0 ? p.anim : ai, r2(p.at || 0), r1(p.phase), r1(p.spd)];
-    if (p.diveDir) a.push(p.diveDir);
+    if (p.diveDir) a.push(p.diveDir, p.diveH || 0);
     return a;
   });
   if (hd) o.hd = hd; if (hm) o.hm = hm;
@@ -100,7 +100,7 @@ function decodeSnap(o) {
   const P = o.p.map(a => {
     const anim = typeof a[4] === 'number' ? (ANIMS[a[4]] || 'run') : a[4];
     const turn = flip && !(st === 'goal' && CELEB_STAND.has(anim)) ? Math.PI : 0;
-    return { x: fx(a[0]), y: fy(a[1]), z: a[2], dir: a[3] + turn, anim, at: a[5], phase: a[6], spd: a[7], dd: a[8] || 0 };
+    return { x: fx(a[0]), y: fy(a[1]), z: a[2], dir: a[3] + turn, anim, at: a[5], phase: a[6], spd: a[7], dd: a[8] || 0, dh: a[9] || 0 };
   });
   return { q: o.q, ts: o.ts, state: st, clock: o.c, half: o.h, score: o.g, excite: o.e, bx: fx(o.b[0]), by: fy(o.b[1]), bz: o.b[2], bo: o.b[3], P,
     hd: o.hd || 0, hm: o.hm || 0, ak: o.ak === undefined ? 3 : o.ak, gl: o.gl || null, pn: o.pn || null };
@@ -158,7 +158,7 @@ function applySnap(m, s, dt) {
     const near = hyp(B.x - A.x, B.y - A.y) < 8, k = near ? f : (f < 0.5 ? 0 : 1), src = f < 0.5 ? A : B;
     p.x = lerp(A.x, B.x, k); p.y = lerp(A.y, B.y, k); p.z = lerp(A.z, B.z, k);
     p.dir = near ? lerpAng(A.dir, B.dir, f) : src.dir;
-    p.anim = src.anim; p.at = A.anim === B.anim ? lerp(A.at, B.at, f) : src.at; p.diveDir = src.dd;
+    p.anim = src.anim; p.at = A.anim === B.anim ? lerp(A.at, B.at, f) : src.at; p.diveDir = src.dd; p.diveH = src.dh;
     p.phase = lerp(A.phase, B.phase, k); p.spd = lerp(A.spd, B.spd, f);
     p.hidden = !!(a.hd & (1 << i)); p.human = !!(a.hm & (1 << i));
   }

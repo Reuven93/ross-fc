@@ -153,9 +153,9 @@ export class Pad {
     ctx.font = `900 italic ${fs}px system-ui, -apple-system, sans-serif`; ctx.lineJoin = 'round'; ctx.lineWidth = 3.5; ctx.strokeStyle = 'rgba(0,0,0,0.7)'; ctx.fillStyle = '#fff';
     ctx.strokeText(b.label, 0, r * 0.5); ctx.fillText(b.label, 0, r * 0.5);
     ctx.restore();
-    // SHOOT power ring: fills while the button is held
-    if (big && attack && held) {
-      const pw = Math.min(1, this.holdT.a / 0.8), rr = b.r + 11;
+    // power ring on SHOOT / PASS / THROUGH: fills while held (0.75 s = full, same as HOLD_FULL in match.js)
+    if (attack && held && 'abc'.includes(b.k)) {
+      const pw = Math.min(1, this.holdT[b.k] / 0.75), rr = b.r + 11;
       ctx.save(); ctx.translate(b.x, b.y); ctx.lineCap = 'round';
       ctx.lineWidth = 9; ctx.strokeStyle = 'rgba(0,0,0,0.5)'; ctx.beginPath(); ctx.arc(0, 0, rr, 0, TAU); ctx.stroke();
       const col = pw > 0.85 ? (Math.floor(performance.now() / 90) % 2 ? '#fff35c' : '#ff9d2e') : pw > 0.5 ? '#ffd23d' : '#5bf06a';
