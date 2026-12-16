@@ -8,6 +8,7 @@ const SFX = {}; for (const k of Object.keys(RAW_SFX)) SFX[k] = typeof RAW_SFX[k]
 import { S, save } from './store.js';
 
 const G = 9.81, GY = PH / 2, POST = 3.66, BAR = 2.44, SAVE_BASE = 0.37;
+const SP_OUT = 0.6, SP_READY = 1.5; // ball-out show: rolls on until SP_OUT, taker walks until SP_READY (seconds)
 // hold-to-power: a button held this long (s) = full power. input.js draws its ring with the same number (HOLD_FULL there)
 const HOLD_FULL = 0.75;
 const hold01 = (t) => Math.min(1, Math.max(0, (t || 0) / HOLD_FULL));
@@ -685,26 +686,46 @@ export class Match {
       return this.setPiece('goalkick', defSide, rightEnd ? PW - 5.5 : 5.5, GY + (b.y < GY ? -6 : 6));
     }
   }
+  // ball out of play (FC Mobile style, about 2 s, tap skips): 'out' whistle + banner while the ball rolls on and the camera follows it,
+  // 'walk' the camera moves to the spot, the taker runs to the ball (picks it up for a throw-in), team-mates take positions, then 'ready'
   setPiece(type, side, x, y) {
-    const b = this.ball; this.state = 'setpiece'; this.stateT = 0; b.gkPlan = null; b.shot = null;
-    Object.assign(b, { x, y, z: 0, vx: 0, vy: 0, vz: 0, owner: null, passTo: null, trail: [] });
+    const b = this.ball; this.state = 'setpiece'; this.stateT = 0; b.gkPlan = null; b.shot = null; b.owner = null; b.passTo = null;
     let taker = type === 'goalkick' ? this.gk(side) : this.nearestTo(side, x, y, true);
-    this.sp = { type, side, taker, x, y };
-    taker.x = x + (type === 'throw' ? 0 : (x < PW / 2 ? -0.6 : 0.6)); taker.y = y + (type === 'throw' ? (y < 1 ? -0.5 : 0.5) : 0); taker.vx = taker.vy = 0;
-    taker.dir = Math.atan2(GY - y, (PW / 2 - x) * (type === 'throw' ? 0.3 : 1) + (type === 'corner' ? 0 : 0.001));
-    if (type === 'corner') taker.dir = Math.atan2(GY - y, (side ? 6 : PW - 6) - x);
+    const tx = x + (type === 'throw' ? 0 : (x < PW / 2 ? -0.6 : 0.6)), ty = y + (type === 'throw' ? (y < 1 ? -0.5 : 0.5) : 0);
+    let dir = Math.atan2(GY - y, (PW / 2 - x) * (type === 'throw' ? 0.3 : 1) + (type === 'corner' ? 0 : 0.001));
+    if (type === 'corner') dir = Math.atan2(GY - y, (side ? 6 : PW - 6) - x);
+    this.sp = { type, side, taker, x, y, tx, ty, dir, phase: 'out', sx: taker.x, sy: taker.y };
     if (this.isHuman(side)) this.ctrl[side] = taker;
-    this.flash(type === 'throw' ? 'THROW-IN' : type === 'corner' ? 'CORNER!' : 'GOAL KICK', 1.2); SFX.whistle(1);
+    this.flash(type === 'throw' ? 'THROW-IN' : type === 'corner' ? 'CORNER!' : 'GOAL KICK', 1.6); SFX.whistle(1);
+    for (const h of this.humans) { h.pad.pressed = {}; h.pad.released = {}; } // old presses must not skip the show
   }
+  skipIntro() { if (this.state === 'setpiece' && this.stateT < SP_READY) this.stateT = SP_READY; }
   setpieceTick(dt) {
-    const sp = this.sp, t = sp.taker, b = this.ball;
-    this.aiAll(dt, false); t.want = { x: 0, y: 0 }; this.movePlayers(dt); t.x = sp.x + (sp.type === 'throw' ? 0 : (sp.x < PW / 2 ? -0.6 : 0.6)); t.y = sp.y + (sp.type === 'throw' ? (sp.y < 1 ? -0.5 : 0.5) : 0); t.vx = t.vy = 0;
-    b.x = sp.x; b.y = sp.y; b.z = sp.type === 'throw' ? 2.1 : 0;
-    if (sp.type === 'throw') { t.anim = 'throw'; t.at = Math.min(this.stateT * 0.3, 0.1); }
+    const sp = this.sp, t = sp.taker, b = this.ball, st = this.stateT;
     const human = this.isHuman(sp.side), pad = this.pad(sp.side);
-    let go = !human && this.stateT > 1.3;
-    if (human) { if (pad.take('b') || pad.take('a') || pad.take('c') || pad.takeRelease('a') !== undefined) go = true; if (this.stateT > 4) go = true; }
-    if (this.stateT < 0.6) go = false;
+    if (st < SP_READY && st > 0.3 && human && (pad.pressed.a || pad.pressed.b || pad.pressed.c)) this.stateT = SP_READY; // a button skips the show (and then takes)
+    if (st < SP_OUT) { // the ball rolls on out of play
+      this.aiAll(dt, false); { const dx = sp.tx - t.x, dy = sp.ty - t.y, d = hyp(dx, dy) || 1; t.want = { x: dx / d * t.max, y: dy / d * t.max }; } this.movePlayers(dt); // the taker already sets off for the ball
+      b.x += b.vx * dt; b.y += b.vy * dt; b.vx *= Math.pow(0.15, dt); b.vy *= Math.pow(0.15, dt); b.z = Math.max(0, b.z + b.vz * dt); b.vz -= G * dt; if (b.z === 0) b.vz = 0;
+      sp.sx = t.x; sp.sy = t.y; return;
+    }
+    if (st < SP_READY) { // the taker runs to the ball; others take positions
+      if (sp.phase === 'out') { sp.phase = 'walk'; const d = hyp(sp.tx - sp.sx, sp.ty - sp.sy); if (d > 18) { sp.sx = sp.tx + (sp.sx - sp.tx) / d * 18; sp.sy = sp.ty + (sp.sy - sp.ty) / d * 18; } Object.assign(b, { x: sp.x, y: sp.y, z: 0, vx: 0, vy: 0, vz: 0, trail: [] }); }
+      this.aiAll(dt, false); t.want = { x: 0, y: 0 }; this.movePlayers(dt);
+      const u = clamp((st - SP_OUT) / (SP_READY - SP_OUT - 0.15), 0, 1), e = u * u * (3 - 2 * u);
+      t.x = sp.sx + (sp.tx - sp.sx) * e; t.y = sp.sy + (sp.ty - sp.sy) * e; t.vx = t.vy = 0;
+      if (u < 1) { t.anim = 'run'; t.spd = 6; t.phase = (t.phase || 0) + dt * 9; t.dir = Math.atan2(sp.ty - sp.sy, sp.tx - sp.sx); } else { t.dir = sp.dir; t.spd = 0; }
+      b.x = sp.x; b.y = sp.y; b.z = 0;
+      if (sp.type === 'throw' && u > 0.8) { b.z = 2.1; t.anim = 'throw'; t.at = 0; }
+      return;
+    }
+    sp.phase = 'ready';
+    this.aiAll(dt, false); t.want = { x: 0, y: 0 }; this.movePlayers(dt); t.x = sp.tx; t.y = sp.ty; t.vx = t.vy = 0; t.dir = sp.dir;
+    b.x = sp.x; b.y = sp.y; b.z = sp.type === 'throw' ? 2.1 : 0;
+    if (sp.type === 'throw') { t.anim = 'throw'; t.at = Math.min((st - SP_READY) * 0.3, 0.1); }
+    const rt = st - SP_READY;
+    let go = !human && rt > 0.45;
+    if (human) { if (pad.take('b') || pad.take('a') || pad.take('c') || pad.takeRelease('a') !== undefined) go = true; if (rt > 4) go = true; }
     if (!go) return;
     this.state = 'play';
     if (sp.type === 'corner') { const tgt = this.bestInBox(sp.side); if (tgt) this.passTo(t, tgt, 'lob'); else this.passFrom(t, t.dir, 'lob'); }
@@ -765,7 +786,7 @@ export class Match {
     this.state = 'replay'; this.stateT = 0; this.rIdx = Math.max(0, this.replayEnd - 150); this.rEnd = Math.min(this.hist.length - 1, this.replayEnd + 25); this.rPos = this.rIdx;
     this.saved = this.players.map(p => ({ ...p })); this.savedBall = { ...this.ball };
   }
-  skipReplay() { if (this.state === 'replay') this.afterGoal(); }
+  skipReplay() { if (this.state === 'replay') this.afterGoal(); else this.skipIntro(); } // a tap skips the replay or the ball-out show
   replayTick(dt) {
     this.rPos += dt * 30 * 0.6;
     if (this.rPos >= this.rEnd) return this.afterGoal();
@@ -905,8 +926,8 @@ export class Match {
     else if (this.state !== 'goal' && !framing && !(sp && sp.phase !== 'out')) { fx += clamp(b.vx || 0, -14, 14) * 0.35; fy += clamp(b.vy || 0, -10, 10) * 0.12; }
     if (this.overlay && this.state !== 'goal') fz *= 1.28; // 3D view: closer, players read better (FC Mobile style)
     if (this.state !== 'goal' && this.state !== 'replay' && (this.cfg.camera || S.camera) === 'close') fz *= 1.22; // Settings: closer camera (faces and numbers show)
-    if (sp && sp.phase !== 'out') { fx = sp.x * 0.75 + PW / 2 * 0.25; fy = sp.y * 0.7 + GY * 0.3; } // restart: the camera moves to the spot
-    let edge = this.state === 'goal' ? 5 : 16, tx, ty; // goal close-up: follow the scorer to the corner flag
+    if (sp && sp.phase !== 'out') { const f = sp.x > PW / 2 ? -1 : 1; if (sp.type === 'corner') { fx = sp.x + f * 11; fy = sp.y * 0.4 + GY * 0.6; fz *= 0.85; } else if (sp.type === 'goalkick') { fx = sp.x + f * 12; fy = sp.y * 0.5 + GY * 0.5; fz *= 0.85; } else { fx = sp.x * 0.85 + PW / 2 * 0.15; fy = sp.y * 0.7 + GY * 0.3; } } // restart: the camera moves to the spot (corner: spot and box)
+    let edge = this.state === 'goal' ? 5 : sp && sp.phase !== 'out' ? 8 : 16, tx, ty; // goal close-up: follow the scorer to the corner flag
     if (framing) {
       // shot camera (FIFA style): ball, keeper and the whole goal in one picture; a margin on the goal side keeps it clear of the HUD and buttons
       const gN = shotGx + (shotGx > 50 ? 2.5 : -2.5), lo = Math.min(b.x, gN) - (shotGx < 50 ? 9 : 4), hi = Math.max(b.x, gN) + (shotGx > 50 ? 9 : 4);

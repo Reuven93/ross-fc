@@ -85,7 +85,7 @@ export function startNet(link, opts, done) {
 
 bindTouches(canvas, () => pads, (x, y) => {
   if (!match) return;
-  if (match.state === 'replay') { if (Math.hypot(x - (W - 36), y - 100) < 34) return pause(); return match.skipReplay(); }
+  if (match.state === 'replay' || match.state === 'setpiece') { if (Math.hypot(x - (W - 36), y - 100) < 34 || Math.hypot(x - (W - 36), y - 36) < 34) return pause(); return match.skipReplay(); }
   if (Math.hypot(x - (W - 36), y - 36) < 34) pause();
 });
 // keyboard: P / Escape pauses (for testing on a computer)
