@@ -5,10 +5,11 @@
 import * as THREE from './vendor/three/three.module.min.js';
 import { GLTFLoader } from './vendor/three/GLTFLoader.js';
 import { clone as cloneSkinned } from './vendor/three/SkeletonUtils.js';
+import { mergeGeometries } from './vendor/three/BufferGeometryUtils.js';
 import { PW, PH, SKIN, BOOTS, ADS, lookOf } from './render.js';
 
 const GY = PH / 2, POST = 3.66, BAR = 2.44, BALL_R = 0.16;
-const PARTS = 8; // shirt, sleeve, skin, shorts, socks, boots, hands, hair
+const PARTS = 9; // shirt, sleeve, skin, shorts, socks, boots, hands, hair (colour only), face/head (skin; face and hairline drawn in the shader)
 const PAT = { plain: 0, stripes: 1, pinstripe: 2, hoops: 3, halves: 4, sash: 5 };
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -114,7 +115,7 @@ function preparePlayerModel(gltf) {
     else if (/upper_arm/.test(nm)) p = 1;
     else if (/forearm|neck/.test(nm)) p = 2;
     else if (/hand|f_|thumb|palm/.test(nm)) p = 6;
-    else if (/head/.test(nm)) p = (y > headTop - 0.085 || (z < -0.03 && y > headTop - 0.17)) ? 7 : 2;
+    else if (/head/.test(nm)) p = 8; // hairline, face and beard are drawn in the kit shader from the bind position
     else if (/hips/.test(nm)) p = 3;
     else if (/thigh/.test(nm)) p = y > 0.64 ? 3 : 2;
     else if (/shin/.test(nm)) p = y > 0.47 ? 2 : 4;
@@ -130,18 +131,23 @@ function preparePlayerModel(gltf) {
     for (const t of c.tracks) if (/hips\.position$|^root\.position$/.test(t.name)) { const v = t.values; const x0 = v[0], y0 = v[1]; for (let i = 0; i < v.length; i += 3) { v[i] = x0; v[i + 1] = y0; } }
     clips[c.name] = c;
   }
-  return { root, clips, headTop };
+  // bind-pose -> head-bone space, so hair meshes built in model coordinates can be children of the head bone
+  const hi = names.indexOf('DEF-head');
+  const headInv = hi >= 0 ? skel.boneInverses[hi].clone().multiply(mesh.bindMatrix) : null;
+  return { root, clips, headTop, headInv, hairGeo: {} };
 }
 
 // kit colours by part, with shirt patterns, in one small shader change of the Lambert material
 function kitMaterial() {
   const mat = new THREE.MeshLambertMaterial({ color: 0xffffff });
-  const u = { uCol: { value: Array.from({ length: PARTS }, () => new THREE.Color()) }, uAlt: { value: new THREE.Color() }, uPat: { value: 0 } };
+  const u = { uCol: { value: Array.from({ length: PARTS }, () => new THREE.Color()) }, uAlt: { value: new THREE.Color() }, uPat: { value: 0 },
+    uHair: { value: 1 }, uBeard: { value: 0 }, uBeardCol: { value: new THREE.Color() }, uBand: { value: 0 }, uBandCol: { value: new THREE.Color() },
+    uNum: { value: new THREE.Vector2(-1, -1) }, uNumCol: { value: new THREE.Color(1, 1, 1) }, uDig: { value: digitAtlas() } };
   mat.userData.u = u;
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, u);
     sh.vertexShader = 'attribute float part;\nflat varying float vPart;\nvarying vec3 vBind;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvPart = part; vBind = position;');
-    sh.fragmentShader = `uniform vec3 uCol[${PARTS}];\nuniform vec3 uAlt;\nuniform float uPat;\nflat varying float vPart;\nvarying vec3 vBind;\n` + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+    sh.fragmentShader = `uniform vec3 uCol[${PARTS}];\nuniform vec3 uAlt;\nuniform float uPat;\nuniform float uHair, uBeard, uBand;\nuniform vec3 uBeardCol, uBandCol, uNumCol;\nuniform vec2 uNum;\nuniform sampler2D uDig;\nflat varying float vPart;\nvarying vec3 vBind;\n` + FACE_FN + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
       int pi = int(vPart + 0.5); vec3 kc = uCol[0];
       for (int k = 1; k < ${PARTS}; k++) if (k == pi) kc = uCol[k];
       if (pi == 0 && uPat > 0.5) { float m = 0.0;
@@ -151,6 +157,8 @@ function kitMaterial() {
         else if (uPat < 4.5) m = step(0.0, vBind.x);
         else m = step(abs(vBind.x + (vBind.y - 1.25) * 0.9), 0.07);
         kc = mix(kc, uAlt, m); }
+      if (pi == 0 && vBind.z < -0.07 && uNum.y >= 0.0) kc = mix(kc, uNumCol, max(digitAt(uNum.x, 0.047), digitAt(uNum.y, uNum.x < 0.0 ? 0.0 : -0.047)));
+      if (pi == 8) kc = faceColour(kc);
       diffuseColor.rgb *= kc;`);
   };
   mat.customProgramCacheKey = () => 'kit';
@@ -173,14 +181,16 @@ class Player3D {
     this.bones = {}; this.mesh.skeleton.bones.forEach(b => this.bones[b.name] = b);
     this.mixer = new THREE.AnimationMixer(this.model);
     this.act = {}; for (const [k, c] of Object.entries(rig.clips)) { const a = this.mixer.clipAction(c); if (ONCE.has(k)) { a.setLoop(THREE.LoopOnce); a.clampWhenFinished = true; } a.play(); a.setEffectiveWeight(0); a.timeScale = 0; this.act[k] = a; }
+    this.rig = rig; this.hairMesh = null; this.hairKey = '';
     this.phase = Math.random(); this.special = null; this.wSpec = 0; this.specT = 0; this.style(p);
     scene.add(this.outer);
   }
   style(p) {
     const L = lookOf(p), kit = p.kit, u = this.mat.userData.u, col = u.uCol.value;
     const set = (i, c) => col[i].set(c || '#888');
-    set(0, kit.shirt); set(1, kit.sleeve || kit.shirt); set(2, L.skin); set(3, kit.shorts); set(4, kit.socks); set(5, L.boots); set(6, p.gloves || L.skin); set(7, L.hs === 'bald' ? L.skin : L.hair);
+    set(0, kit.shirt); set(1, kit.sleeve || kit.shirt); set(2, L.skin); set(3, kit.shorts); set(4, kit.socks); set(5, L.boots); set(6, p.gloves || L.skin); set(7, L.hs === 'bald' ? L.skin : L.hair); set(8, L.skin);
     u.uAlt.value.set(kit.alt || '#ffffff'); u.uPat.value = PAT[kit.pattern] || 0;
+    styleHeadLook(this, L, p, kit);
     this.u = L.u || 1; this.bw = L.bw || 1; this.inner.scale.set(this.bw, this.u, this.bw * 0.96 + 0.04);
   }
   update(p, m, dt) {
@@ -214,6 +224,8 @@ class Player3D {
     else if (anim === 'throw') { const k = Math.min(1, at * 4); rot('DEF-upper_arm.L', AX.x, -2.6 * k); rot('DEF-upper_arm.R', AX.x, -2.6 * k); rot('DEF-forearm.L', AX.x, -0.6 * k); rot('DEF-forearm.R', AX.x, -0.6 * k); }
     else if (anim === 'gkhold') { rot('DEF-upper_arm.L', AX.x, -1.1); rot('DEF-upper_arm.R', AX.x, -1.1); rot('DEF-forearm.L', AX.y, 0.9); rot('DEF-forearm.R', AX.y, -0.9); }
     else if (anim === 'header') { const s = Math.sin(clamp(at / 0.35, 0, 1) * Math.PI); rot('DEF-spine.002', AX.x, 0.5 * s); rot('DEF-neck', AX.x, 0.4 * s); }
+    else if (anim === 'trap') { const s = Math.sin(clamp(at / 0.3, 0, 1) * Math.PI); rot('DEF-thigh.R', AX.x, 0.55 * s); rot('DEF-shin.R', AX.x, 0.5 * s); rot('DEF-thigh.R', AX.y, -0.4 * s); rot('DEF-spine.001', AX.x, 0.15 * s); rot('DEF-upper_arm.L', AX.z, -0.4 * s); rot('DEF-upper_arm.R', AX.z, 0.4 * s); } // first touch: foot out to cushion the ball, arms for balance
+    else if (anim === 'gkthrow') { const T = clamp(at / 0.5, 0, 1), k = T < 0.4 ? T / 0.4 : 1 - (T - 0.4) / 0.6; rot('DEF-upper_arm.R', AX.x, -2.4 * (T < 0.4 ? T / 0.4 : 1) + 1.6 * Math.max(0, (T - 0.4) / 0.6)); rot('DEF-spine.001', AX.y, -0.4 * k); rot('DEF-upper_arm.L', AX.x, -0.9 * k); }
     else if (anim === 'dive') { // whole body rolls to the side; arms reach up
       const k = smooth(0, 0.32, at), lat = (p.diveDir || 0) === 0 ? 0 : Math.sign(p.diveDir);
       const sideW = (p.side ? -1 : 1) * (p.diveDir || 0); const sl = Math.sign(sideW * Math.cos(p.dir || 0)) || lat;
@@ -238,7 +250,7 @@ class Player3D {
       bone.quaternion.premultiply(d); bone.updateMatrixWorld(true);
     }
   }
-  dispose(scene) { scene.remove(this.outer); this.mixer.stopAllAction(); this.mat.dispose(); }
+  dispose(scene) { scene.remove(this.outer); this.mixer.stopAllAction(); this.mat.dispose(); this.mesh.skeleton.dispose(); if (this.hairMesh) { this.hairMesh.removeFromParent(); this.hairMesh = null; } } // hair geometry and materials are shared: not disposed here
 }
 
 // ================= pitch =================
@@ -406,4 +418,161 @@ function makeTrail(scene) {
   const line = new THREE.Line(geo, new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.5 })); line.frustumCulled = false; scene.add(line);
   let n = 0;
   return { update(b, v) { const sp = Math.hypot(v, b.vz || 0); if (sp < 14 || b.owner) { n = Math.max(0, n - 2); } else { pts.copyWithin(3, 0, (N - 1) * 3); pts[0] = b.x; pts[1] = b.y; pts[2] = (b.z || 0) + BALL_R; n = Math.min(N, n + 1); } geo.setDrawRange(0, n); geo.attributes.position.needsUpdate = true; line.visible = n > 1; } };
+}
+
+// ================= faces, hair, shirt numbers =================
+// Face, hairline, beard, headband: drawn in the kit shader from the bind-pose position (zero extra draw calls).
+// Model frame: x = player's left, y = up, z = front. Head spans y 1.58..1.83, x +-0.087, z -0.11..0.12.
+const FACE_FN = `
+float digitAt(float d, float cx) {
+  if (d < 0.0) return 0.0;
+  vec2 q = vec2((cx - vBind.x) / 0.085 + 0.5, (vBind.y - 1.29) / 0.16);
+  if (q.x < 0.0 || q.x > 1.0 || q.y < 0.0 || q.y > 1.0) return 0.0;
+  return texture2D(uDig, vec2((d + q.x) / 10.0, q.y)).a;
+}
+vec3 faceColour(vec3 sk) {
+  vec3 p = vBind; float sx = abs(p.x), y = p.y;
+  float fr = smoothstep(0.03, 0.07, p.z);                                   // front of the head only
+  vec3 hc = uCol[7];
+  vec3 kc = sk * (1.0 - 0.14 * fr * smoothstep(0.045, 0.087, sx) - 0.10 * fr * smoothstep(1.62, 1.58, y)); // soft shading: temples, jaw
+  float hl = mix(1.775, 1.665, smoothstep(0.045, -0.07, p.z));               // hairline: high on the forehead, low at the back
+  kc = mix(kc, hc, uHair * smoothstep(hl - 0.003, hl + 0.004, y));
+  if (uBand > 0.5) kc = mix(kc, uBandCol, smoothstep(0.0, 0.004, 0.014 - abs(y - 1.772 - 0.02 * smoothstep(0.0, -0.1, p.z))));
+  kc = mix(kc, uBeardCol, uBeard * (1.0 - smoothstep(1.655, 1.675, y)) * smoothstep(-0.045, 0.0, p.z) * smoothstep(1.575, 1.595, y + 0.0 * sx));
+  kc *= 1.0 - 0.10 * fr * (1.0 - smoothstep(0.0, 1.0, length(vec2((p.x) / 0.012, (y - 1.700) / 0.022)))); // nose shade
+  vec2 ey = vec2((sx - 0.034) / 0.021, (y - 1.728) / 0.0135);                // eyes
+  float w = 1.0 - smoothstep(0.82, 1.0, length(ey));
+  float ir = 1.0 - smoothstep(0.7, 1.0, length(vec2((sx - 0.034) / 0.0098, (y - 1.728) / 0.0125)));
+  kc = mix(kc, vec3(0.97, 0.97, 0.95), w * fr);
+  kc = mix(kc, vec3(0.10, 0.07, 0.05), ir * fr);
+  float br = (1.0 - smoothstep(0.7, 1.0, abs(sx - 0.034) / 0.021)) * (1.0 - smoothstep(0.0025, 0.0055, abs(y - 1.752 - (sx - 0.034) * 0.25)));
+  kc = mix(kc, (uHair < 0.5 ? sk : hc) * 0.6, br * fr * 0.9);        // eyebrows
+  float mo = (1.0 - smoothstep(0.7, 1.0, p.x * p.x / (0.026 * 0.026))) * (1.0 - smoothstep(0.0012, 0.0032, abs(y - 1.640 + p.x * p.x * 9.0)));
+  kc = mix(kc, vec3(0.42, 0.13, 0.13), mo * fr);                              // mouth
+  return kc;
+}
+`;
+
+let _digitTex = null;
+function digitAtlas() {
+  if (_digitTex) return _digitTex;
+  const c = mk(640, 120), g = c.getContext('2d');
+  g.fillStyle = '#fff'; g.font = '900 108px Arial, Helvetica, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  for (let d = 0; d < 10; d++) { g.save(); g.translate(d * 64 + 32, 62); g.scale(0.82, 1); g.fillText(String(d), 0, 0); g.restore(); }
+  const t = new THREE.CanvasTexture(c); t.generateMipmaps = false; t.minFilter = THREE.LinearFilter; t.magFilter = THREE.LinearFilter;
+  return (_digitTex = t);
+}
+
+// beard string -> strength in the shader
+const beardAmt = (b) => !b || b === 'none' ? 0 : /stubble|shadow/.test(b) ? 0.4 : 0.95;
+const HAIR_NONE = new Set(['bald', 'buzz', 'headband']);
+
+function styleHeadLook(P, L, p, kit) {
+  const u = P.mat.userData.u, hs = L.hs || 'short';
+  u.uHair.value = hs === 'bald' ? 0 : hs === 'mohawk' ? 0.3 : 1;
+  u.uBeard.value = beardAmt(L.beard); u.uBeardCol.value.set(L.bc || L.hair || '#222');
+  u.uBand.value = hs === 'headband' ? 1 : 0; u.uBandCol.value.set(kit.alt || '#ffffff');
+  const n = p.num != null ? Math.abs(Math.floor(+p.num)) % 100 : -1;
+  if (n < 0 || isNaN(n)) u.uNum.value.set(-1, -1); else if (n < 10) u.uNum.value.set(-1, n); else u.uNum.value.set(Math.floor(n / 10), n % 10);
+  u.uNumCol.value.set(kit.num || '#ffffff');
+  // hair mesh (shared geometry per shape, shared material per colour), child of the head bone
+  const key = HAIR_NONE.has(hs) ? '' : hs + '|' + (L.hair || '');
+  if (key === P.hairKey) return;
+  P.hairKey = key;
+  if (P.hairMesh) { P.hairMesh.removeFromParent(); P.hairMesh = null; }
+  const head = P.bones['DEF-head']; if (!key || !head || !P.rig.headInv) return;
+  const shape = hairShape(P.rig, hs);
+  const m = new THREE.Mesh(shape, hairMaterial(L.hair || '#2a1a10'));
+  m.castShadow = false; m.receiveShadow = false; m.matrixAutoUpdate = false; m.updateMatrix();
+  head.add(m); P.hairMesh = m;
+}
+
+const _hairMats = new Map();
+function hairMaterial(c) {
+  const k = String(c).toLowerCase(); let m = _hairMats.get(k);
+  if (!m) { m = new THREE.MeshLambertMaterial({ color: new THREE.Color(c), side: THREE.DoubleSide }); _hairMats.set(k, m); }
+  return m;
+}
+
+// Hair shapes are built once in model (bind-pose) coordinates, then moved into head-bone space.
+const HAIR_ALIAS = { crop: 'crop', short: 'short', quiff: 'quiff', slick: 'slick', curly: 'curly', afro: 'afro', long: 'long', bun: 'bun', mohawk: 'mohawk', dreads: 'dreads', braids: 'braids' };
+function hairShape(rig, hs) {
+  const k = HAIR_ALIAS[hs] || 'short';
+  if (!rig.hairGeo[k]) {
+    const g = buildHair(k);
+    g.applyMatrix4(rig.headInv); g.computeBoundingSphere(); g.computeBoundingBox();
+    rig.hairGeo[k] = g;
+  }
+  return rig.hairGeo[k];
+}
+
+const HC = { y: 1.70, z: 0.003 }; // head centre (bind pose)
+// a skull cap: ellipsoid with a lower edge that is high at the front (forehead), low at the back (neck)
+function capGeo(sx, sy, sz, front, side, back, segs = 10, rings = 4, cy = HC.y, cz = HC.z) {
+  const pos = [0, cy + sy, cz]; // pole (index 0)
+  const idx = [];
+  for (let r = 1; r <= rings; r++) {
+    for (let c = 0; c < segs; c++) {
+      const ph = c / segs * Math.PI * 2, a = Math.abs(Math.atan2(Math.sin(ph), Math.cos(ph)));
+      const tm = a < Math.PI / 2 ? front + (side - front) * (a / (Math.PI / 2)) : side + (back - side) * ((a - Math.PI / 2) / (Math.PI / 2));
+      const th = tm * r / rings;
+      pos.push(sx * Math.sin(th) * Math.sin(ph), cy + sy * Math.cos(th), cz + sz * Math.sin(th) * Math.cos(ph));
+    }
+  }
+  const v = (r, c) => 1 + (r - 1) * segs + (c % segs);
+  for (let c = 0; c < segs; c++) idx.push(0, v(1, c + 1), v(1, c));
+  for (let r = 1; r < rings; r++) for (let c = 0; c < segs; c++) { idx.push(v(r, c), v(r, c + 1), v(r + 1, c)); idx.push(v(r, c + 1), v(r + 1, c + 1), v(r + 1, c)); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
+  return g;
+}
+// low-poly lumpy ball (non-indexed icosahedron with the corners pushed in and out)
+function lumpGeo(sx, sy, sz, cx, cy, cz, lump = 0.12, detail = 1) {
+  const g = new THREE.IcosahedronGeometry(1, detail), p = g.attributes.position, key = (x, y, z) => Math.sin(x * 91.7 + y * 47.3 + z * 63.1) * 43758.5453;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i), h = key(x, y, z), f = 1 + lump * ((h - Math.floor(h)) - 0.5) * 2;
+    p.setXYZ(i, cx + x * sx * f, cy + y * sy * f, cz + z * sz * f);
+  }
+  g.deleteAttribute('uv'); g.computeVertexNormals();
+  return g;
+}
+function strandGeo(x, y, z, r0, r1, len, tilt) { // hanging lock
+  const g = new THREE.CylinderGeometry(r0, r1, len, 4, 1, true); g.translate(0, -len / 2, 0);
+  g.rotateX(tilt); g.translate(x, y, z); return g;
+}
+function buildHair(k) {
+  const parts = [];
+  const cap = (a, b, c, d, e, f, s, r) => parts.push(capGeo(a, b, c, d, e, f, s, r));
+  const M = new THREE.Matrix4();
+  switch (k) {
+    case 'crop': cap(0.095, 0.138, 0.125, 0.85, 1.4, 1.7); break;
+    case 'quiff': {
+      cap(0.098, 0.142, 0.13, 1.0, 1.5, 1.85);
+      parts.push(lumpGeo(0.055, 0.04, 0.065, 0, 1.845, 0.06, 0.06, 0)); break;
+    }
+    case 'slick': cap(0.1, 0.146, 0.136, 0.95, 1.55, 1.95); break;
+    case 'curly': parts.push(lumpGeo(0.105, 0.085, 0.118, 0, 1.79, -0.025, 0.13)); break;
+    case 'afro': parts.push(lumpGeo(0.15, 0.125, 0.135, 0, 1.805, -0.03, 0.1)); break;
+    case 'long': {
+      cap(0.098, 0.142, 0.13, 1.0, 1.5, 1.85);
+      const c = new THREE.CylinderGeometry(0.1, 0.1, 0.27, 10, 1, true, Math.PI - 1.7, 3.4); c.translate(0, 1.6, -0.012); parts.push(c); break;
+    }
+    case 'bun': { cap(0.098, 0.142, 0.13, 1.0, 1.5, 1.85); const b = new THREE.SphereGeometry(0.05, 7, 5); b.translate(0, 1.855, -0.055); parts.push(b); break; }
+    case 'mohawk': {
+      for (let i = 0; i < 7; i++) { // a fin of boxes along an arc, front -> back over the top
+        const t = i / 6, b = new THREE.BoxGeometry(0.03, 0.05 + 0.03 * Math.sin(t * Math.PI), 0.07), a = 1.0 - t * 2.5; // polar angle from straight up (+ = front)
+        b.rotateX(a); b.translate(0, HC.y + 0.135 * Math.cos(a) + 0.02, HC.z + 0.12 * Math.sin(a)); parts.push(b); }
+      break;
+    }
+    case 'dreads': case 'braids': {
+      const br = k === 'braids';
+      cap(0.096, 0.14, 0.128, 1.0, 1.5, 1.85, 8, 3);
+      const n = br ? 6 : 8, len = br ? 0.26 : 0.2;
+      for (let i = 0; i < n; i++) { const a = (0.4 + 1.2 * i / (n - 1)) * Math.PI; parts.push(strandGeo(0.103 * Math.sin(a), 1.69, HC.z + 0.12 * Math.cos(a), br ? 0.009 : 0.013, br ? 0.006 : 0.008, len, br ? 0.05 : 0.12)); }
+      break;
+    }
+    default: cap(0.098, 0.142, 0.13, 1.0, 1.5, 1.85); // short
+  }
+  const flat = parts.map(g => { const q = g.index ? g.toNonIndexed() : g; q.deleteAttribute('uv'); return q; });
+  const out = flat.length === 1 ? flat[0] : mergeGeometries(flat);
+  return out;
 }
