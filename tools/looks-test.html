@@ -1,0 +1,14 @@
+<!doctype html><meta charset=utf-8><body style="margin:0;background:#2a3a2a;font:11px sans-serif;color:#fff"><div id=g style="display:flex;flex-wrap:wrap"></div>
+<script type=module>
+import { ALL_PLAYERS, club } from '../js/data.js';
+import { portraitSVG } from '../js/portrait.js';
+const set = +new URLSearchParams(location.search).get('set') || 0;
+const famous = ['Lionel Messi','Cristiano Ronaldo','Kylian Mbappé','Erling Haaland','Mohamed Salah','Jude Bellingham','Lamine Yamal','Cole Palmer','Vinícius Júnior','Harry Kane','Virgil van Dijk','Kevin De Bruyne','Rodri','Phil Foden','Pedri','Gavi','Robert Lewandowski','Jamal Musiala','Florian Wirtz','Trent Alexander-Arnold','Alexander Isak','Thibaut Courtois','Alisson Becker','Federico Valverde','Antonio Rüdiger','Ousmane Dembélé','Khvicha Kvaratskhelia','Achraf Hakimi','Raphinha','Lautaro Martínez','Rafael Leão','Marcus Rashford','Bruno Fernandes','Jack Grealish','Marc Cucurella','Casemiro','Manuel Neuer','Luka Modrić','Antoine Griezmann','Dušan Vlahović'];
+const ars = ALL_PLAYERS.filter(p => p.club === 'ARS').map(p => p.name), icn = ALL_PLAYERS.filter(p => p.club === 'ICN').map(p => p.name);
+const list = [...famous, ...ars, ...icn]; const sets = [list.slice(0, 28), list.slice(28, 56), list.slice(56)];
+let items;
+if (set < 3) items = sets[set].map(n => ALL_PLAYERS.find(p => p.name === n));
+else { const HS=['buzz','short','crop','quiff','slick','curly','afro','long','bun','mohawk','dreads','braids','bald','headband']; const BD=['none','stubble','short','full','goatee','moustache']; items = HS.map((hs,i)=>({id:'t'+i,name:hs+'/'+BD[i%6],club:'ARS',look:{skin:[0,1,2,3,4][i%5],hair:i%4==0?'#d9b66a':'#2a1a10',hs,beard:BD[i%6],bc:i%4==0?'#d9b66a':'#2a1a10',h:180,b:['slim','normal','strong'][i%3]}})); }
+for (const p of items) { if (!p) continue; const k = club(p.club).kit.home; const d = document.createElement('div'); d.style.cssText = 'width:170px;height:170px;text-align:center;position:relative'; d.innerHTML = `<div style="width:130px;height:130px;margin:0 auto">${portraitSVG(p, k)}</div>${p.name}<br>${p.look.hs}/${p.look.beard}/s${p.look.skin}`; document.getElementById('g').append(d); }
+document.title = 'ready';
+</script>

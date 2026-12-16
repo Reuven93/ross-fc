@@ -1,9 +1,10 @@
 // Clubs, players and cards. Real names for private family use only.
 import { PL_CLUBS } from './data-pl.js';
 import { UCL_CLUBS, ICONS } from './data-ucl.js';
+import { lookFor } from './looks.js';
 
 const KEYS = ['name', 'pos', 'num', 'ovr', 'pac', 'sho', 'pas', 'dri', 'def', 'phy', 'skin', 'hair'];
-export const toPlayer = (a, club) => { const o = {}; KEYS.forEach((k, i) => o[k] = a[i]); o.club = club; o.id = `${club}:${o.name}`; o.skin = Math.max(0, Math.min(4, o.skin | 0)); return o; };
+export const toPlayer = (a, club) => { const o = {}; KEYS.forEach((k, i) => o[k] = a[i]); o.club = club; o.id = `${club}:${o.name}`; o.skin = Math.max(0, Math.min(4, o.skin | 0)); o.look = lookFor(o); return o; };
 
 // ---- normalise the raw club files: one club per player, unique ids, unique shirt numbers, 2 keepers ----
 // Players listed in two clubs (summer 2025 moves/loans). Where it is not listed here, the first club in file order (PL before UCL) wins.
