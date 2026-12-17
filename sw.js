@@ -1,7 +1,7 @@
 // Offline cache: the game works without internet after the first visit.
 // Every request asks the server "is this file still current?" (cache: 'no-cache'), so after an update
 // the iPad never mixes old and new files (GitHub Pages lets browsers keep files 10 min otherwise).
-const V = 'rossfc27-v6';
+const V = 'rossfc27-v7';
 const FILES = ['./', 'index.html', 'style.css', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',
   'js/main.js', 'js/match.js', 'js/render.js', 'js/audio.js', 'js/input.js', 'js/ui.js', 'js/data.js', 'js/data-pl.js', 'js/data-ucl.js', 'js/store.js', 'js/cards.js', 'js/looks.js', 'js/photos.js', 'js/portrait.js', 'js/career.js', 'js/net.js', 'js/netui.js', 'js/netplay.js', 'js/vendor/qr.js', 'js/vendor/qrcode.js', 'js/vendor/jsqr.js',
   'js/view3d.js', 'js/vendor/three/three.module.min.js', 'js/vendor/three/three.core.min.js', 'js/vendor/three/GLTFLoader.js', 'js/vendor/three/SkeletonUtils.js', 'js/vendor/three/BufferGeometryUtils.js', 'models/player.glb'];
